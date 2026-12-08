@@ -154,7 +154,7 @@ export const sendOtp = async (req, res) => {
   }
 };
 
-export const sendOtpSignup = async (req, res) => {
+export const sendRegisterOtp = async (req, res) => {
   try {
     const { phone } = validate(phoneSchema, req.body);
 
@@ -164,7 +164,7 @@ export const sendOtpSignup = async (req, res) => {
     if(merchant){
       return res.status(409).json({
         success: false,
-        message: "Phone number already registered. Please login or use a different number.",
+        message: "Phone number already registered. Please login instead.",
       });
     }
 

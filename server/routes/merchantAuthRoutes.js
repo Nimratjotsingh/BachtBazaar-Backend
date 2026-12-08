@@ -21,7 +21,7 @@ import {
   recoverMerchantAccount,
   getDeliveryPricing,
   updateDeliveryPricing,
-  sendOtpSignup
+  sendRegisterOtp
 } from "../controllers/merchantAuthController.js";
 
 import {getNearbyCustomerRequestsForMerchant} from '../controllers/MerchantBidController.js'
@@ -31,10 +31,10 @@ import { getDeliveryOrderById } from "../controllers/deliveryController.js";
 
 const router = express.Router();
 
-router.post("/register/send-otp", sendOtpSignup);
+router.post("/register/send-otp", sendRegisterOtp);
 router.post("/register/verify-otp", verifyOtp);
 router.post('/register/test',createTestMerchant)
-router.post("/send-otp", sendOtp);
+router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp);
 router.post('/resend-otp',retryOtp)
 router.post("/set-password", protectMerchant, setPassword);
