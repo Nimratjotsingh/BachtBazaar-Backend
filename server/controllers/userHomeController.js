@@ -12,7 +12,8 @@ import {trackDailyMetric,trackDailyMetric2, trackFullAnalytics, trackOfferMetric
 import { onOfferClickedHook } from "../hooks/mileStoneProgressHooks.js";
 import MerchantDailyAnalytics from "../models/MerchantDailyAnalytics.js";
 
-
+import UserOfferReview from "../models/userOfferReviewModel.js";
+import ComboOffer from "../models/ComboOfferModel.js";
 
 
 export const getAllShops = async (req, res) => {
@@ -285,6 +286,8 @@ const computeDeliveryFeeEstimate = (merchantDoc, shopDoc, userLat, userLng, orde
 // MAIN CONTROLLER
 // ==========================================
 
+
+
 export const getShopDetails = async (req, res) => {
   try {
     const { id } = req.params;
@@ -318,67 +321,149 @@ export const getShopDetails = async (req, res) => {
 
     const merchantId = shopDoc.merchantId._id;
 
-    // 2. Fetch Products, Services, Active Offers, User Wishlist, and Review Metrics in parallel
-    const [products, services, offers, userWishlist, reviewStats] = await Promise.all([
-      Product.find({
-        merchant_id: merchantId,
-        is_deleted: false,
-        is_active: true,
-        approval_status: "approved",
-      })
-        .select("name price discounted_price thumbnail stock is_featured ratings specifications")
-        .sort({ createdAt: -1 })
-        .lean(),
+    // 2. Fetch Products, Services, Offers, Combo Offers, User Wishlist, Review Metrics, and Offer Reviews in parallel
+    const [products, services, offers, combos, userWishlist, reviewStats, rawOfferReviews] =
+      await Promise.all([
+        Product.find({
+          merchant_id: merchantId,
+          is_deleted: false,
+          is_active: true,
+          approval_status: "approved",
+        })
+          .select("name price discounted_price thumbnail stock is_featured ratings specifications")
+          .sort({ createdAt: -1 })
+          .lean(),
 
-      Service.find({
-        merchant_id: merchantId,
-        is_deleted: false,
-        is_active: true,
-      })
-       
-        .sort({ createdAt: -1 })
-        .lean(),
+        Service.find({
+          merchant_id: merchantId,
+          is_deleted: false,
+          is_active: true,
+        })
+          .sort({ createdAt: -1 })
+          .lean(),
 
-      Offer.find({
-        merchant_id: merchantId,
-        is_active: true,
-        is_deleted: false,
-        is_paused:false,
-        start_date: { $lte: rightNow },
-        end_date: { $gte: rightNow },
-      })
-        .select(
-          "title description thumbnail display_type discount_percentage discount_value minimum_purchase_amount end_date code"
-        )
-        .populate("offer_type_id", "label value")
-        .sort({ createdAt: -1 })
-        .lean(),
+        Offer.find({
+          merchant_id: merchantId,
+          is_active: true,
+          is_deleted: false,
+          is_paused: false,
+          start_date: { $lte: rightNow },
+          end_date: { $gte: rightNow },
+        })
+          .select(
+            "title description thumbnail display_type discount_percentage discount_value minimum_purchase_amount end_date code"
+          )
+          .populate("offer_type_id", "label value")
+          .sort({ createdAt: -1 })
+          .lean(),
 
-      req.user ? Wishlist.findOne({ userId: req.user._id }).lean() : null,
+        // Fetch active Combo Offers matching shop/merchant and valid date window
+        ComboOffer.find({
+          merchantId,
+          $or: [{ shopId: id }, { shopId: null }],
+          is_active: true,
+          is_deleted: false,
+          approval_status: "approved",
+          start_date: { $lte: rightNow },
+          end_date: { $gte: rightNow },
+        })
+          .populate("products.productId", "name thumbnail price")
+          .sort({ createdAt: -1 })
+          .lean(),
 
-      Review.aggregate([
-        {
-          $match: {
-            merchantId,
-            status: "published",
-            isDeleted: false,
+        req.user ? Wishlist.findOne({ userId: req.user._id }).lean() : null,
+
+        Review.aggregate([
+          {
+            $match: {
+              merchantId,
+              status: "published",
+              isDeleted: false,
+            },
           },
-        },
-        {
-          $group: {
-            _id: "$merchantId",
-            avgRating: { $avg: "$rating" },
-            totalReviews: { $sum: 1 },
+          {
+            $group: {
+              _id: "$merchantId",
+              avgRating: { $avg: "$rating" },
+              totalReviews: { $sum: 1 },
+            },
           },
-        },
-      ]),
-    ]);
+        ]),
 
-    // 3. Create Wishlist Lookup Sets for O(1) performance
+        // Fetch all approved UserOfferReviews for this merchant/shop with user name and profileImage
+        UserOfferReview.find({
+          merchantId: new mongoose.Types.ObjectId(merchantId),
+          shopId: new mongoose.Types.ObjectId(id),
+          approvalStatus: "approved",
+          is_deleted: false,
+        })
+          .populate("userId", "name profileImage")
+          .select(
+            "offerId offerModel userId rating title description images tags isVerifiedPurchase merchantResponse createdAt"
+          )
+          .sort({ createdAt: -1 })
+          .lean(),
+      ]);
+
+    // 3. Create Wishlist & Offer Review Lookup Maps/Sets for O(1) performance
     const wishlistedShopsSet = new Set((userWishlist?.shops || []).map((sId) => sId.toString()));
-    const wishlistedProductsSet = new Set((userWishlist?.products || []).map((pId) => pId.toString()));
-    const wishlistedServicesSet = new Set((userWishlist?.services || []).map((sId) => sId.toString()));
+    const wishlistedProductsSet = new Set(
+      (userWishlist?.products || []).map((pId) => pId.toString())
+    );
+    const wishlistedServicesSet = new Set(
+      (userWishlist?.services || []).map((sId) => sId.toString())
+    );
     const wishlistedOffersSet = new Set((userWishlist?.offers || []).map((oId) => oId.toString()));
+    const wishlistedCombosSet = new Set((userWishlist?.combos || []).map((cId) => cId.toString()));
+
+    // Group reviews by offerId and compute running rating totals
+    const offerReviewMap = {};
+    rawOfferReviews.forEach((rev) => {
+      const key = rev.offerId.toString();
+      if (!offerReviewMap[key]) {
+        offerReviewMap[key] = {
+          totalRatingSum: 0,
+          reviewCount: 0,
+          reviews: [],
+        };
+      }
+
+      offerReviewMap[key].totalRatingSum += rev.rating;
+      offerReviewMap[key].reviewCount += 1;
+      offerReviewMap[key].reviews.push({
+        _id: rev._id,
+        rating: rev.rating,
+        title: rev.title,
+        description: rev.description,
+        images: rev.images || [],
+        tags: rev.tags || [],
+        isVerifiedPurchase: rev.isVerifiedPurchase,
+        merchantResponse: rev.merchantResponse || null,
+        createdAt: rev.createdAt,
+        user: {
+          _id: rev.userId?._id || null,
+          name: rev.userId?.name || "BachatBazarr User",
+          profileImage: rev.userId?.profileImage || null,
+        },
+      });
+    });
+
+    // Helper to extract normalized review summary + reviews list for any offer/combo ID
+    const getReviewBundle = (campaignIdStr) => {
+      const entry = offerReviewMap[campaignIdStr];
+      if (!entry || entry.reviewCount === 0) {
+        return {
+          averageRating: 0,
+          reviewCount: 0,
+          reviews: [],
+        };
+      }
+      return {
+        averageRating: Math.round((entry.totalRatingSum / entry.reviewCount) * 10) / 10,
+        reviewCount: entry.reviewCount,
+        reviews: entry.reviews,
+      };
+    };
 
     // 4. Calculate dynamic delivery charges using req.user.latitude and req.user.longitude
     const userLat = req.user?.latitude;
@@ -393,12 +478,13 @@ export const getShopDetails = async (req, res) => {
     );
 
     // 5. Attach isWishlisted flags, normalized ratings, and delivery details
-    const shopRating = reviewStats.length > 0
-      ? {
-          average: Math.round(reviewStats[0].avgRating * 10) / 10,
-          count: reviewStats[0].totalReviews,
-        }
-      : shopDoc.ratings || { average: 0, count: 0 };
+    const shopRating =
+      reviewStats.length > 0
+        ? {
+            average: Math.round(reviewStats[0].avgRating * 10) / 10,
+            count: reviewStats[0].totalReviews,
+          }
+        : shopDoc.ratings || { average: 0, count: 0 };
 
     const shop = {
       ...shopDoc,
@@ -417,27 +503,35 @@ export const getShopDetails = async (req, res) => {
       isWishlisted: wishlistedServicesSet.has(service._id.toString()),
     }));
 
-    const formattedOffers = offers.map((offer) => ({
-      ...offer,
-      isWishlisted: wishlistedOffersSet.has(offer._id.toString()),
-    }));
+    // Attach review metrics + individual reviews (with user name & image) to each active offer
+    const formattedOffers = offers.map((offer) => {
+      const offerIdStr = offer._id.toString();
+      return {
+        ...offer,
+        isWishlisted: wishlistedOffersSet.has(offerIdStr),
+        offerReviews: getReviewBundle(offerIdStr),
+      };
+    });
+
+    // Attach review metrics + individual reviews (with user name & image) to each active combo offer
+    const formattedCombos = combos.map((combo) => {
+      const comboIdStr = combo._id.toString();
+      return {
+        ...combo,
+        isWishlisted: wishlistedCombosSet.has(comboIdStr),
+        offerReviews: getReviewBundle(comboIdStr),
+      };
+    });
 
     // 6. Track Daily Analytics metric (non-blocking)
-    const todayUTC = new Date();
-    todayUTC.setUTCHours(0, 0, 0, 0);
-
-    // MerchantDailyAnalytics.findOneAndUpdate(
-    //   { merchantId, shopId: shopDoc._id, date: todayUTC },
-    //   { $inc: { shopViews: 1, totalImpressions: 1 } },
-    //   { upsert: true, setDefaultsOnInsert: true }
-    // ).catch((err) => console.error("Merchant Daily Analytics tracking error:", err.message));
-
-        await trackFullAnalytics({
-      merchantId,
-      shopId: shop._id,
-      metric: "store_click", // Increments totalViewers (deduplicated per user per day)
-      userData: { userId: req.user._id },
-    });
+    if (req.user?._id) {
+      await trackFullAnalytics({
+        merchantId,
+        shopId: shop._id,
+        metric: "store_click",
+        userData: { userId: req.user._id },
+      });
+    }
 
     // 7. Return synchronized response payload
     return res.status(200).json({
@@ -448,9 +542,11 @@ export const getShopDetails = async (req, res) => {
           productCount: formattedProducts.length,
           serviceCount: formattedServices.length,
           offerCount: formattedOffers.length,
+          comboCount: formattedCombos.length,
           products: formattedProducts,
           services: formattedServices,
           offers: formattedOffers,
+          combos: formattedCombos,
         },
       },
     });
@@ -770,7 +866,7 @@ export const getActiveUserOffers = async (req, res) => {
 
     // 1. Establish strict live availability baseline rules using exact schema keys
     const campaignQuery = {
-      is_paused:false,
+      is_paused: false,
       is_active: true,
       is_deleted: false,
       start_date: { $lte: rightNow },
@@ -783,50 +879,81 @@ export const getActiveUserOffers = async (req, res) => {
     }
 
     // 3. Location Filter Strategy (Filter campaigns based on Merchant Shop City limits)
+    let validMerchantIds = [];
+    let validShopIds = [];
+
     if (city) {
-      // Find all merchant IDs operating in the target city boundary pool
-      // Note: populate/query uses 'merchantId' from your merchantShopModel fields
       const activeShopsInCity = await MerchantShop.find({
         city: { $regex: `^${city.trim()}$`, $options: "i" }
-      }).select("merchantId");
+      }).select("merchantId _id");
 
-      const validMerchantIds = activeShopsInCity.map(shop => shop.merchantId);
+      validMerchantIds = activeShopsInCity.map(shop => shop.merchantId);
+      validShopIds = activeShopsInCity.map(shop => shop._id);
       
-      // Pin down query scope to match only local city merchants
       campaignQuery.merchant_id = { $in: validMerchantIds };
     }
 
-    // 4. Fetch matching live offer profiles using lean queries for rapid runtime performance
-    const activeOffersPool = await Offer.find()
-      .populate({
-        path: "merchant_id",
-        select: "name store_name email profileImage _id city merchant_id",
-        model: "Merchant" // Ensures it points exactly to your user model export
-      })
-      .populate("offer_type_id", "label value icon") // References parent template option
-      .populate("sub_offer_type_id", "label value icon") // Standalone sub-tier template option
-      .populate("product_id", "name price discounted_price thumbnail stock") // Hydrates array of products
-      .sort({ createdAt: -1 })
-      .lean();
+    // Build query for Combo Offers matching active city merchants/shops
+    const comboQuery = {
+      is_active: true,
+      is_deleted: false,
+      approval_status: "approved",
+      start_date: { $lte: rightNow },
+      end_date: { $gte: rightNow }
+    };
 
-     
+    if (city && validMerchantIds.length > 0) {
+      comboQuery.merchantId = { $in: validMerchantIds };
+      comboQuery.$or = [
+        { shopId: { $in: validShopIds } },
+        { shopId: null }
+      ];
+    }
 
-    // 5. Separate the consolidated pool into the three target front-end structures
+    // 4. Fetch matching live offer profiles and combo offers in parallel
+    const [activeOffersPool, activeCombosPool] = await Promise.all([
+      Offer.find(campaignQuery)
+        .populate({
+          path: "merchant_id",
+          select: "name store_name email profileImage _id city merchant_id",
+          model: "Merchant"
+        })
+        .populate("offer_type_id", "label value icon")
+        .populate("sub_offer_type_id", "label value icon")
+        .populate({
+          path: "product_id",
+          select: "name price discounted_price thumbnail images unit_size stock specifications" // Included images here!
+        })
+        .sort({ createdAt: -1 })
+        .lean(),
+
+      ComboOffer.find(comboQuery)
+        .populate({
+          path: "merchantId",
+          select: "name store_name email profileImage _id city",
+          model: "Merchant"
+        })
+        .populate("shopId", "shopName address city")
+        .populate("products.productId", "name thumbnail images price")
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+
+    // 5. Separate the consolidated pool into target front-end structures
     const banners = [];
     const calendarSlots = [];
     const standardOffers = [];
 
     activeOffersPool.forEach((offer) => {
-      // Safeguard: If the merchant account is banned or blocked by admin, drop campaign dynamically
+      // Safeguard: Drop campaign if merchant account is banned or blocked
       if (offer.merchant_id?.status === "banned" || offer.merchant_id?.isBlocked === true) {
         return; 
       }
 
-      // Format dynamic expression badges cleanly based on rules configured inside document
       let expressionBadge = "Special Offer";
-      if (offer.discount_percentage !== null) {
+      if (offer.discount_percentage !== null && offer.discount_percentage !== undefined) {
         expressionBadge = `${offer.discount_percentage}% OFF`;
-      } else if (offer.discount_value !== null) {
+      } else if (offer.discount_value !== null && offer.discount_value !== undefined) {
         expressionBadge = `₹${offer.discount_value} OFF`;
       } else if (offer.free_quantity) {
         expressionBadge = `Get ${offer.free_quantity} Free`;
@@ -850,7 +977,7 @@ export const getActiveUserOffers = async (req, res) => {
         mechanicType: offer.offer_type_id?.label || "General Deal",
         subMechanicType: offer.sub_offer_type_id?.label || null,
         linkedProductsCount: offer.product_id?.length || 0,
-        products: offer.product_id || [], // Available nested inventory array
+        products: offer.product_id || [], // Nested inventory array with full thumbnail and image fields
         restrictions: {
           walkInOnly: offer.only_for_walk_in_customers,
           qrRequired: offer.qr_redemption_required,
@@ -858,31 +985,51 @@ export const getActiveUserOffers = async (req, res) => {
         }
       };
 
-      // Sort into target layout locations based on exact schema 'display_type' parameters
       if (offer.display_type === "banner") {
         banners.push(normalizedPayload);
       } else if (offer.display_type === "calendar") {
         calendarSlots.push(normalizedPayload);
       } else {
-        // Fallback or explicit 'all' value maps straight into scrollable general feed grid
         standardOffers.push(normalizedPayload);
       }
     });
+
+    // Normalize Combo Offers for frontend display
+    const combos = activeCombosPool
+      .filter(combo => combo.merchantId?.status !== "banned" && combo.merchantId?.isBlocked !== true)
+      .map(combo => ({
+        _id: combo._id,
+        name: combo.name,
+        description: combo.description,
+        tags: combo.tags || [],
+        products: combo.products || [],
+        startDate: combo.start_date,
+        endDate: combo.end_date,
+        remainingDays: Math.ceil((new Date(combo.end_date) - rightNow) / (1000 * 60 * 60 * 24)),
+        termsAndConditions: combo.terms_and_conditions,
+        merchant: {
+          _id: combo.merchantId?._id,
+          name: combo.merchantId?.store_name || combo.merchantId?.name || "BachatBazarr Partner",
+          avatar: combo.merchantId?.profileImage || null
+        }
+      }));
 
     // 6. Return response package optimized for fast feed painting
     return res.status(200).json({
       success: true,
       data: {
-        totalLiveCampaigns: banners.length + calendarSlots.length + standardOffers.length,
+        totalLiveCampaigns: banners.length + calendarSlots.length + standardOffers.length + combos.length,
         counts: {
           bannerCount: banners.length,
           calendarCount: calendarSlots.length,
-          standardCount: standardOffers.length
+          standardCount: standardOffers.length,
+          comboCount: combos.length
         },
         payload: {
           banners,        // Carousel Banner items
           calendarSlots,  // Limited Availability Calendar Deals
-          standardOffers  // Scrollable General Feed Offers Grid
+          standardOffers, // Scrollable General Feed Offers Grid
+          combos          // Active Merchant Combo Offers & Bundles
         }
       }
     });
@@ -895,7 +1042,6 @@ export const getActiveUserOffers = async (req, res) => {
     });
   }
 };
-
 export const getAllOffers= async(req,res)=>{
   const result = await Offer.find();
   console.log(result)
@@ -1719,13 +1865,15 @@ export const getNearbyShops15KmForUser = async (req, res) => {
     const totalWithinRadius = validShopsInRadius.length;
     const paginatedShops = validShopsInRadius.slice(skip, skip + currentLimit);
 
-    // 6. Wishlist, Offers, Products & Live Status Stitching
+    // 6. Wishlist, Offers, Combo Offers, Products & Live Status Stitching
     if (paginatedShops.length > 0) {
       const merchantIds = paginatedShops
         .map((shop) => shop.merchantId?._id || shop.merchantId)
         .filter(Boolean);
 
-      const [userWishlist, liveOffers] = await Promise.all([
+      const paginatedShopIds = paginatedShops.map((shop) => shop._id);
+
+      const [userWishlist, liveOffers, liveCombos] = await Promise.all([
         Wishlist.findOne({ userId: req.user._id }).lean(),
         Offer.find({
           merchant_id: { $in: merchantIds },
@@ -1742,6 +1890,18 @@ export const getNearbyShops15KmForUser = async (req, res) => {
           .select(
             "title description thumbnail display_type discount_percentage discount_value merchant_id start_date end_date product_id"
           )
+          .sort({ createdAt: -1 })
+          .lean(),
+        ComboOffer.find({
+          merchantId: { $in: merchantIds },
+          $or: [{ shopId: { $in: paginatedShopIds } }, { shopId: null }],
+          is_active: true,
+          is_deleted: false,
+          approval_status: "approved",
+          start_date: { $lte: now },
+          end_date: { $gte: now },
+        })
+          .populate("products.productId", "name thumbnail price")
           .sort({ createdAt: -1 })
           .lean(),
       ]);
@@ -1788,6 +1948,14 @@ export const getNearbyShops15KmForUser = async (req, res) => {
         offersMap[mId].push(offer);
       });
 
+      const combosMap = {};
+      liveCombos.forEach((combo) => {
+        if (!combo.merchantId) return;
+        const mId = combo.merchantId.toString();
+        if (!combosMap[mId]) combosMap[mId] = [];
+        combosMap[mId].push(combo);
+      });
+
       paginatedShops.forEach((shop) => {
         const shopIdStr = shop._id.toString();
         shop.isWishlisted = wishlistedShopIdsSet.has(shopIdStr);
@@ -1795,6 +1963,13 @@ export const getNearbyShops15KmForUser = async (req, res) => {
         const lookupKey =
           shop.merchantId?._id?.toString() || shop.merchantId?.toString();
         shop.offers = lookupKey ? offersMap[lookupKey] || [] : [];
+        
+        // Attach combo offers matching this merchant (filtered by shop if shopId is set)
+        shop.combos = lookupKey 
+          ? (combosMap[lookupKey] || []).filter(
+              (c) => !c.shopId || c.shopId.toString() === shopIdStr
+            ) 
+          : [];
 
         // Dynamic Open/Closed Status
         if (typeof checkShopOpenStatus === "function") {
@@ -2053,68 +2228,96 @@ export const getNearbyBannersForUser = async (req, res) => {
  */
 export const getNearbyCalendarOffersForUser = async (req, res) => {
   try {
-    const { date, page = 1, limit = 10, category } = req.query;
+    const { date, page = 1, limit = 10, category, searchRadius } = req.query;
 
     // 1. Context & Authentication Verification Check
     if (!req.user) {
       return res.status(401).json({
         success: false,
-        message: "Access Denied: Missing authenticated user context profile attributes."
+        message: "Access Denied: Missing authenticated user context profile attributes.",
       });
     }
 
     const centerLat = req.user.latitude;
     const centerLng = req.user.longitude;
 
-    if (centerLat === undefined || centerLng === undefined || centerLat === null || centerLng === null) {
+    if (
+      centerLat === undefined ||
+      centerLng === undefined ||
+      centerLat === null ||
+      centerLng === null
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Missing location bounds: Please save your profile location coordinates to load calendar schedules."
+        message:
+          "Missing location bounds: Please save your profile location coordinates to load calendar schedules.",
       });
     }
 
-    // 2. Validate Single Target Date
+    // 2. Validate & Parse Single Target Date cleanly using UTC day boundaries
     if (!date) {
       return res.status(400).json({
         success: false,
-        message: "Explicit 'date' query parameter string is required (e.g., YYYY-MM-DD)."
+        message: "Explicit 'date' query parameter string is required (e.g., YYYY-MM-DD).",
       });
     }
 
-    // Set boundaries for the specific single date (start of day to end of day)
-    const targetDateStart = new Date(date);
-    targetDateStart.setHours(0, 0, 0, 0);
+    const dateParts = String(date).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    let targetDateStart;
+    let targetDateEnd;
+    let formattedTargetDate;
 
-    const targetDateEnd = new Date(date);
-    targetDateEnd.setHours(23, 59, 59, 999);
+    if (dateParts) {
+      const year = Number(dateParts[1]);
+      const month = Number(dateParts[2]);
+      const day = Number(dateParts[3]);
+
+      targetDateStart = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+      targetDateEnd = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+      formattedTargetDate = `${dateParts[1]}-${dateParts[2]}-${dateParts[3]}`;
+    } else {
+      const parsed = new Date(date);
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: "Provided 'date' is formatted as an invalid date timestamp.",
+        });
+      }
+      targetDateStart = new Date(
+        Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), 0, 0, 0, 0)
+      );
+      targetDateEnd = new Date(
+        Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), 23, 59, 59, 999)
+      );
+      formattedTargetDate = targetDateStart.toISOString().split("T")[0];
+    }
 
     if (isNaN(targetDateStart.getTime())) {
       return res.status(400).json({
         success: false,
-        message: "Provided 'date' is formatted as an invalid date timestamp."
+        message: "Provided 'date' is formatted as an invalid date timestamp.",
       });
     }
 
-    const targetRadiusKm = 15;
-    
-    // --- GEOSPATIAL BOUNDING BOX CALCULATION MATRIX (15KM THRESHOLD) ---
+    const parsedRadius = Number(searchRadius);
+    const targetRadiusKm = parsedRadius > 0 ? parsedRadius : 15;
+
+    // --- GEOSPATIAL BOUNDING BOX CALCULATION MATRIX ---
     const kmPerDegreeLat = 111.1;
     const kmPerDegreeLng = 111.1 * Math.cos(centerLat * (Math.PI / 180));
 
     const latDelta = targetRadiusKm / kmPerDegreeLat;
     const lngDelta = targetRadiusKm / kmPerDegreeLng;
 
-    // Numerical range index query constraints bound box configuration matching shops
     const shopQuery = {
       latitude: { $gte: centerLat - latDelta, $lte: centerLat + latDelta },
-      longitude: { $gte: centerLng - lngDelta, $lte: centerLng + lngDelta }
+      longitude: { $gte: centerLng - lngDelta, $lte: centerLng + lngDelta },
     };
 
     if (category) {
       shopQuery.categoryId = category;
     }
 
-    // Identify candidate shop entities
     const rawShops = await MerchantShop.find(shopQuery)
       .populate("merchantId", "name email profileImage")
       .populate("categoryId", "label")
@@ -2126,8 +2329,12 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
       return res.status(200).json({
         success: true,
         userLocation: { city: req.user.city, lat: centerLat, lng: centerLng },
+        targetDate: formattedTargetDate,
         totalOffers: 0,
-        data: []
+        pages: 1,
+        currentPage: Number(page),
+        searchRadius: `${targetRadiusKm}km`,
+        data: [],
       });
     }
 
@@ -2137,24 +2344,26 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
 
     rawShops.forEach((shop) => {
       if (shop.latitude && shop.longitude && shop.merchantId) {
-        const R = 6371; // Earth's mean radius in km
+        const R = 6371;
         const dLat = (shop.latitude - centerLat) * (Math.PI / 180);
         const dLng = (shop.longitude - centerLng) * (Math.PI / 180);
-        
-        const a = 
+
+        const a =
           Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-          Math.cos(centerLat * (Math.PI / 180)) * Math.cos(shop.latitude * (Math.PI / 180)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-          
+          Math.cos(centerLat * (Math.PI / 180)) *
+            Math.cos(shop.latitude * (Math.PI / 180)) *
+            Math.sin(dLng / 2) *
+            Math.sin(dLng / 2);
+
         const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         const distanceKm = R * c;
 
-        // Strip box-corner overlaps exceeding true circular boundaries
         if (distanceKm <= targetRadiusKm) {
           shop.distanceKm = Number(distanceKm.toFixed(2));
           const mIdStr = shop.merchantId._id.toString();
-          
+
           validMerchantIds.push(shop.merchantId._id);
-          shopsMap[mIdStr] = shop; 
+          shopsMap[mIdStr] = shop;
         }
       }
     });
@@ -2162,65 +2371,72 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
     if (validMerchantIds.length === 0) {
       return res.status(200).json({
         success: true,
+        userLocation: { city: req.user.city || "unknown", lat: centerLat, lng: centerLng },
+        targetDate: formattedTargetDate,
         totalOffers: 0,
-        data: []
+        pages: 1,
+        currentPage: Number(page),
+        searchRadius: `${targetRadiusKm}km`,
+        data: [],
       });
     }
 
-    // 4. Build Single Date Active Timeline Filters Matrix
+    // 4. Strict Target-Date Window Filter in UTC
     const calendarQuery = {
       merchant_id: { $in: validMerchantIds },
       display_type: { $in: ["calendar"] },
       is_deleted: false,
-      is_paused:false,
+      is_paused: false,
       start_date: { $lte: targetDateEnd },
-      $or: [
-        { end_date: { $exists: false } },
-        { end_date: null },
-        { end_date: { $gte: targetDateStart } }
-      ]
+      end_date: { $gte: targetDateStart },
     };
 
     const currentLimit = Number(limit);
     const skip = (Math.max(1, Number(page)) - 1) * currentLimit;
 
-    // Fetch total active schedule elements count
-    const totalOffersCount = await Offer.countDocuments(calendarQuery);
+    const [totalOffersCount, liveOffersPool, userWishlist] = await Promise.all([
+      Offer.countDocuments(calendarQuery),
 
-    // Retrieve final dataset lists
-    const liveOffersPool = await Offer.find(calendarQuery)
-      .populate({
-        path: "category_id",
-        select: "label value type image"
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(currentLimit)
-      .lean();
+      Offer.find(calendarQuery)
+        .populate({
+          path: "category_id",
+          select: "label value type image",
+        })
+        .populate({
+          path: "product_id",
+          select: "name price discounted_price thumbnail images unit_size stock specifications",
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(currentLimit)
+        .lean(),
 
-    // --- WISHLIST LOOKUP BLOCK ---
-    let wishlistedOfferIdsSet = new Set();
-    if (req.user) {
-      const userWishlist = await Wishlist.findOne({ userId: req.user._id }).lean();
-      if (userWishlist?.offers) {
-        wishlistedOfferIdsSet = new Set(
-          userWishlist.offers.map((id) => id.toString())
-        );
-      }
-    }
+      Wishlist.findOne({ userId: req.user._id }).lean(),
+    ]);
 
-    // 5. Build Formatted JSON response embedding Shop profiles inside Offer structures
+    const wishlistedOfferIdsSet = new Set(
+      (userWishlist?.offers || []).map((id) => id.toString())
+    );
+
+    // 5. Build Formatted JSON response embedding Shop & Product details inside Offer structures
     const formattedOffers = liveOffersPool.map((offer) => {
       const offerIdStr = offer._id.toString();
 
-      const badgeText = offer.discount_percentage !== null
-        ? `${offer.discount_percentage}% OFF`
-        : offer.discount_value !== null
-        ? `₹${offer.discount_value} OFF`
-        : "Exclusive Deal";
+      const badgeText =
+        offer.discount_percentage !== null && offer.discount_percentage !== undefined
+          ? `${offer.discount_percentage}% OFF`
+          : offer.discount_value !== null && offer.discount_value !== undefined
+          ? `₹${offer.discount_value} OFF`
+          : "Exclusive Deal";
 
       const merchantIdStr = offer.merchant_id ? offer.merchant_id.toString() : "";
       const matchedShop = merchantIdStr ? shopsMap[merchantIdStr] : null;
+
+      const productsList = Array.isArray(offer.product_id)
+        ? offer.product_id
+        : offer.product_id
+        ? [offer.product_id]
+        : [];
 
       return {
         _id: offer._id,
@@ -2233,25 +2449,31 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
         perUserLimit: offer.per_user_limit || 1,
         startDate: offer.start_date,
         endDate: offer.end_date,
-        location: offer.location, 
+        location: offer.location,
         distanceKm: matchedShop ? matchedShop.distanceKm : null,
         merchantId: offer.merchant_id,
-        isWishlisted: wishlistedOfferIdsSet.has(offerIdStr), // Injected dynamic wishlist status flag
-        shop: matchedShop ? {
-          _id: matchedShop._id,
-          shopName: matchedShop.shopName,
-          address: matchedShop.address || "",
-          city: matchedShop.city || "",
-          latitude: matchedShop.latitude,
-          longitude: matchedShop.longitude,
-          logo: matchedShop.logo || null,
-          banner: matchedShop.banner || null
-        } : null,
-        category: offer.category_id ? {
-          _id: offer.category_id._id,
-          label: offer.category_id.label,
-          value: offer.category_id.value
-        } : null
+        isWishlisted: wishlistedOfferIdsSet.has(offerIdStr),
+        linkedProductsCount: productsList.length,
+        products: productsList,
+        shop: matchedShop
+          ? {
+              _id: matchedShop._id,
+              shopName: matchedShop.shopName,
+              address: matchedShop.address || "",
+              city: matchedShop.city || "",
+              latitude: matchedShop.latitude,
+              longitude: matchedShop.longitude,
+              logo: matchedShop.logo || null,
+              banner: matchedShop.banner || null,
+            }
+          : null,
+        category: offer.category_id
+          ? {
+              _id: offer.category_id._id,
+              label: offer.category_id.label,
+              value: offer.category_id.value,
+            }
+          : null,
       };
     });
 
@@ -2260,22 +2482,22 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
       userLocation: {
         city: req.user.city || "unknown",
         lat: centerLat,
-        lng: centerLng
+        lng: centerLng,
       },
-      targetDate: targetDateStart.toISOString().split('T')[0],
+      targetDate: formattedTargetDate,
       totalOffers: totalOffersCount,
       pages: Math.ceil(totalOffersCount / currentLimit) || 1,
       currentPage: Number(page),
       searchRadius: `${targetRadiusKm}km`,
-      data: formattedOffers
+      data: formattedOffers,
     });
-
   } catch (error) {
     console.error("Geospatial Area Single Date Calendar Schedule Collection Pipeline Exception:", error);
     return res.status(500).json({
       success: false,
-      message: "An internal server error occurred while retrieving nearby single-date calendar schedule offers.",
-      error: error.message
+      message:
+        "An internal server error occurred while retrieving nearby single-date calendar schedule offers.",
+      error: error.message,
     });
   }
 };

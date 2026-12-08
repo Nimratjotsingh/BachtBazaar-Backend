@@ -87,7 +87,14 @@ import staffServicesRoutes from './routes/staff/staffServicesRoutes.js';
 import staffOfferRoutes from './routes/staff/staffOfferRoutes.js'
 import staffProductSuggestionRoutes from './routes/staff/staffProductSuggestionRoutes.js'
 import staffSreviceSuggestionRoutes from './routes/staff/staffServiceSuggestionRoutes.js';
-import adminNotificationRoutes from './routes/adminNotificationRoutes.js'
+import adminNotificationRoutes from './routes/adminNotificationRoutes.js';
+import userOfferReviewRoutes from './routes/userOfferReviewRoutes.js';
+import comboOfferRoutes from "./routes/comboOfferRoutes.js";
+import adminComboOfferRoutes from './routes/adminComboOfferRoutes.js';
+import comboOfferStaffRoutes from './routes/staff/staffComboOfferRoutes.js';
+import userNavbarRoutes from './routes/userNavbarRoutes.js';
+import merchantNavbarRoutes from './routes/merchantNavbarRoutes.js';
+import merchantUserOffferReviewRoutes from './routes/merchantUserOfferReviewRoutes.js'
 dotenv.config();
 
 import './utils/firebase.js';
@@ -164,6 +171,7 @@ app.use("/api/admin/entity/", imageUpdateRoute);
 app.use("/api/admin/offers", adminOfferRoutes);
 app.use('/api/admin/staff', adminStaffRoutes);
 app.use('/api/admin/notifications', adminNotificationRoutes);
+app.use('/api/admin/combo-offers',adminComboOfferRoutes)
 
 // Staff Routes
 app.use('/api/staff', staffAuthRoutes);
@@ -172,6 +180,17 @@ app.use('/api/staff/services', staffServicesRoutes);
 app.use('/api/staff/offers', staffOfferRoutes);
 app.use('/api/staff/product-suggestions', staffProductSuggestionRoutes);
 app.use('/api/staff/service-suggestions', staffSreviceSuggestionRoutes);
+app.use('/api/staff/combo-offers',comboOfferStaffRoutes)
+
+
+//User Routes
+app.use('/api/user/offer-review',userOfferReviewRoutes);
+app.use('/api/user/bottom-navbar',userNavbarRoutes);
+
+//Merchant Routes
+app.use("/api/merchant/combo-offers", comboOfferRoutes);
+app.use('/api/merchant/bottom-navbar',merchantNavbarRoutes);
+app.use('/api/merchant/user-offer-reviews',merchantUserOffferReviewRoutes)
 
 app.use("/api/merchant/auth", merchantAuthRoutes);
 app.use("/api/merchants", merchantAuthRoutes);
@@ -217,6 +236,7 @@ app.use("/api/merchant-bids", MerchantBidRoutes);
 app.use("/api/quick-offer-routes", QuickOfferRoutes);
 app.use('/api/offer-redemption/user', offerRedemptionRoutes);
 app.use('/api/offer-redemption/merchant', offerRedemptionMerchantRoutes);
+
 app.use('/api/merchant/analytics', merchantAnalyticRoutes);
 
 app.use('/api/merchant/goals', goalsRoutes);
