@@ -2,19 +2,12 @@ import CalendarConfig from "../models/calenderConfigModel.js"; // Pointing to yo
 import Offer from "../models/offerModel.js";
 import Area from "../models/AreaModel.js";
 import mongoose from "mongoose";
+import { parseIstStartDate, parseIstEndDate, getIstDateParts } from "../utils/istDateUtils.js";
 
 // Helper to clean up time data and set it strictly to UTC Midnight
 const normalizeToMidnight = (dateString) => {
   if (!dateString) return null;
-
-  const cleanDateString = dateString.includes("T") 
-    ? dateString.split("T")[0] 
-    : dateString;
-
-  const [year, month, day] = cleanDateString.split("-").map(Number);
-  const targetDate = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-  
-  return targetDate;
+  return parseIstStartDate(dateString);
 };
 
 // ====================================================================
@@ -95,7 +88,7 @@ export const getCalendarScheduleAdmin = async (req, res) => {
     }
 
     const startDate = normalizeToMidnight(start);
-    const endDate = normalizeToMidnight(end);
+    const endDate = parseIstEndDate(end);
 
     // 1. Fetch any explicit override configs saved by the admin for this specific Area
     const adminConfigs = await CalendarConfig.find({
@@ -128,14 +121,14 @@ export const getCalendarScheduleAdmin = async (req, res) => {
     const liveBookingsMap = {};
     liveOffersAggregation.forEach(item => {
       if (item._id) {
-        const dateString = new Date(item._id).toISOString().split("T")[0];
+        const dateString = dateKeyString(item._id);
         liveBookingsMap[dateString] = item.count;
       }
     });
 
     const configMap = {};
     adminConfigs.forEach(config => {
-      const dateString = new Date(config.date).toISOString().split("T")[0];
+      const dateString = dateKeyString(config.date);
       configMap[dateString] = config;
     });
 
@@ -144,7 +137,7 @@ export const getCalendarScheduleAdmin = async (req, res) => {
     let currentStepDate = new Date(startDate);
 
     while (currentStepDate <= endDate) {
-      const dateKey = currentStepDate.toISOString().split("T")[0];
+      const dateKey = dateKeyString(currentStepDate);
       const savedConfig = configMap[dateKey];
       const liveBookingVolume = liveBookingsMap[dateKey] || 0;
 
@@ -192,7 +185,7 @@ export const checkDateAvailability = async (req, res) => {
     }
 
     const startDate = normalizeToMidnight(start);
-    const endDate = normalizeToMidnight(end);
+    const endDate = parseIstEndDate(end);
 
     if (endDate < startDate) {
       return res.status(400).json({ 
@@ -212,7 +205,7 @@ export const checkDateAvailability = async (req, res) => {
     // Convert admin configs to a simple string key lookup map: { 'YYYY-MM-DD': configObject }
     const configMap = {};
     adminConfigs.forEach(config => {
-      const dateKey = new Date(config.date).toISOString().split("T")[0];
+      const dateKey = dateKeyString(config.date);
       configMap[dateKey] = config;
     });
 
@@ -242,7 +235,7 @@ export const checkDateAvailability = async (req, res) => {
     const liveBookingsMap = {};
     liveOffersAggregation.forEach(item => {
       if (item._id) {
-        const dateKey = new Date(item._id).toISOString().split("T")[0];
+        const dateKey = dateKeyString(item._id);
         liveBookingsMap[dateKey] = item.count;
       }
     });
@@ -252,7 +245,7 @@ export const checkDateAvailability = async (req, res) => {
     let currentStepDate = new Date(startDate);
 
     while (currentStepDate <= endDate) {
-      const dateKey = currentStepDate.toISOString().split("T")[0];
+      const dateKey = dateKeyString(currentStepDate);
       
       const savedConfig = configMap[dateKey];
       const liveBookingVolume = liveBookingsMap[dateKey] || 0;
@@ -294,7 +287,11 @@ export const checkDateAvailability = async (req, res) => {
 };
 
 // Quick structural internal string formatter utility
-const dateKeyString = (dateObj) => dateObj.toISOString().split("T")[0];
+const dateKeyString = (dateObj) => {
+  const parts = getIstDateParts(dateObj);
+  if (!parts) return null;
+  return `${parts.year}-${String(parts.month + 1).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+};
 
 // ====================================================================
 // --- 4. RECALCULATE TICKER COUNTS (Sync Safeguard Utility) ---------
@@ -342,7 +339,7 @@ export const getCalendarScheduleByParams = async (req, res) => {
     }
 
     const startDate = normalizeToMidnight(start);
-    const endDate = normalizeToMidnight(end);
+    const endDate = parseIstEndDate(end);
 
     const adminConfigs = await CalendarConfig.find({
       area_id: areaId,
@@ -372,14 +369,14 @@ export const getCalendarScheduleByParams = async (req, res) => {
     const liveBookingsMap = {};
     liveOffersAggregation.forEach(item => {
       if (item._id) {
-        const dateString = new Date(item._id).toISOString().split("T")[0];
+        const dateString = dateKeyString(item._id);
         liveBookingsMap[dateString] = item.count;
       }
     });
 
     const configMap = {};
     adminConfigs.forEach(config => {
-      const dateString = new Date(config.date).toISOString().split("T")[0];
+      const dateString = dateKeyString(config.date);
       configMap[dateString] = config;
     });
 
@@ -387,7 +384,7 @@ export const getCalendarScheduleByParams = async (req, res) => {
     let currentStepDate = new Date(startDate);
 
     while (currentStepDate <= endDate) {
-      const dateKey = currentStepDate.toISOString().split("T")[0];
+      const dateKey = dateKeyString(currentStepDate);
       const savedConfig = configMap[dateKey];
       const liveBookingVolume = liveBookingsMap[dateKey] || 0;
 
@@ -424,7 +421,7 @@ export const checkDateAvailabilityRangeByCoords = async (req, res) => {
     }
 
     const startDate = normalizeToMidnight(start);
-    const endDate = normalizeToMidnight(end);
+    const endDate = parseIstEndDate(end);
 
     console.log(startDate,endDate)
 
@@ -497,14 +494,14 @@ export const checkDateAvailabilityRangeByCoords = async (req, res) => {
     // 4. Map query returns into dictionary maps for instantaneous day array verification lookups
     const configMap = {};
     adminConfigs.forEach(config => {
-      const dateKey = new Date(config.date).toISOString().split("T")[0];
+      const dateKey = dateKeyString(config.date);
       configMap[dateKey] = config;
     });
 
     const liveBookingsMap = {};
     liveOffersAggregation.forEach(item => {
       if (item._id) {
-        const dateKey = new Date(item._id).toISOString().split("T")[0];
+        const dateKey = dateKeyString(item._id);
         liveBookingsMap[dateKey] = item.count;
       }
     });
@@ -514,7 +511,7 @@ export const checkDateAvailabilityRangeByCoords = async (req, res) => {
     let currentStepDate = new Date(startDate);
 
     while (currentStepDate <= endDate) {
-      const dateKey = currentStepDate.toISOString().split("T")[0];
+      const dateKey = dateKeyString(currentStepDate);
       
       const savedConfig = configMap[dateKey];
       const liveBookingVolume = liveBookingsMap[dateKey] || 0;

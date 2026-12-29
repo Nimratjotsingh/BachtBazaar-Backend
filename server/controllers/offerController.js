@@ -7,13 +7,12 @@ import Area from '../models/AreaModel.js';
 import mongoose from "mongoose";
 import { notifyNearbyUsersForNewOffer } from "../utils/offerNotificationHelper.js";
 import { triggerAdminNotification } from "../utils/adminNotificationHelper.js";
+import { getIstDayBounds, parseIstStartDate, parseIstEndDate, getIstDateParts } from "../utils/istDateUtils.js";
 
 // Helper to isolate date segments and force UTC Midnight matching your schemas
 const normalizeToMidnight = (dateString) => {
   if (!dateString) return null;
-  const cleanDateString = dateString.includes("T") ? dateString.split("T")[0] : dateString;
-  const [year, month, day] = cleanDateString.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+  return parseIstStartDate(dateString);
 };
 
 // ====================================================================
@@ -126,11 +125,13 @@ export const getMerchantSlotStatus = async (req, res) => {
       areaMerchantIds = await MerchantShop.distinct("merchantId", { areaId: targetAreaId });
     }
 
-    // Create start and end range for the exact day to catch timezone offset variations
-    const dayStart = new Date(targetDate);
-    dayStart.setUTCHours(0, 0, 0, 0);
-    const dayEnd = new Date(targetDate);
-    dayEnd.setUTCHours(23, 59, 59, 999);
+    // Calendar availability is based on the full IST day.
+    const dayBounds = getIstDayBounds(date);
+    if (!dayBounds) {
+      return res.status(400).json({ success: false, message: "Invalid target calendar date." });
+    }
+    const dayStart = dayBounds.start;
+    const dayEnd = dayBounds.end;
 
     const [dateRule, totalAreaOffers, merchantSpecificOffers] = await Promise.all([
       CalendarConfig.findOne({ 
@@ -177,7 +178,10 @@ export const getMerchantSlotStatus = async (req, res) => {
           latitude: resolvedLat,
           longitude: resolvedLng
         },
-        date: targetDate.toISOString().split("T")[0],
+        date: (() => {
+          const parts = getIstDateParts(targetDate);
+          return parts ? `${parts.year}-${String(parts.month + 1).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}` : null;
+        })(),
         is_locked: isLockedByAdmin,
         resolved_via: fallbackUsed ? "merchant_shop_fallback" : "explicit_params"
       },
@@ -224,11 +228,9 @@ export const createOffer = async (req, res) => {
       });
     }
 
-    const startOfToday = new Date();
-    startOfToday.setUTCHours(0, 0, 0, 0);
-
-    const endOfToday = new Date();
-    endOfToday.setUTCHours(23, 59, 59, 999);
+    const todayBounds = getIstDayBounds(new Date());
+    const startOfToday = todayBounds.start;
+    const endOfToday = todayBounds.end;
 
     const escapedTitle = trimmedTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const duplicateOfferToday = await Offer.findOne({
@@ -295,11 +297,14 @@ export const createOffer = async (req, res) => {
     const { display_type, start_date, end_date } = data;
 
     // Standardize input fields into timezone-safe clean UTC Date instances
-    const finalStartDate = start_date ? new Date(start_date) : undefined;
-    const finalEndDate = end_date ? new Date(end_date) : undefined;
-
-    if (finalStartDate) finalStartDate.setUTCHours(0, 0, 0, 0);
-    if (finalEndDate) finalEndDate.setUTCHours(23, 59, 59, 999);
+    const finalStartDate = parseIstStartDate(start_date);
+    const finalEndDate = parseIstEndDate(end_date);
+    if (start_date && !finalStartDate) {
+      return res.status(400).json({ success: false, message: "Invalid start date." });
+    }
+    if (end_date && !finalEndDate) {
+      return res.status(400).json({ success: false, message: "Invalid end date." });
+    }
 
     let targetAreaId = null;
 
@@ -544,11 +549,9 @@ export const createAllTypeOffer = async (req, res) => {
     //Time zeroed
 
     //lets fix it
-    const startOfToday = new Date();
-    startOfToday.setUTCHours(0, 0, 0, 0);
-
-    const endOfToday = new Date();
-    endOfToday.setUTCHours(23, 59, 59, 999);
+    const todayBounds = getIstDayBounds(new Date());
+    const startOfToday = todayBounds.start;
+    const endOfToday = todayBounds.end;
 
     const escapedTitle = trimmedTitle.replace(/[.*+?^${}()|[]]/g, "$&");
     const duplicateOfferToday = await Offer.findOne({
@@ -630,11 +633,8 @@ export const createAllTypeOffer = async (req, res) => {
     const is_active = !requiresVerification;
 
     // 5. Date Standardizations
-    const finalStartDate = data.start_date ? new Date(data.start_date) : new Date();
-    const finalEndDate = data.end_date ? new Date(data.end_date) : undefined;
-
-    finalStartDate.setUTCHours(0, 0, 0, 0);
-    if (finalEndDate) finalEndDate.setUTCHours(23, 59, 59, 999);
+    const finalStartDate = parseIstStartDate(data.start_date, true);
+    const finalEndDate = parseIstEndDate(data.end_date);
 
     if (finalEndDate && finalStartDate > finalEndDate) {
       return res.status(400).json({
@@ -743,9 +743,7 @@ export const createAllTypeOffer = async (req, res) => {
 // Helper to normalize dates to strict UTC midnight
 const normalizeDate = (dateString) => {
   if (!dateString) return null;
-  const d = new Date(dateString);
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
+  return parseIstStartDate(dateString);
 };
 
 // --- 1. READ: Get All Active Offers (Merchant Dashboard View) ---
@@ -842,8 +840,11 @@ export const updateOffer = async (req, res) => {
     const oldDisplayType = existingOffer.display_type;
     const newDisplayType = updates.display_type || oldDisplayType;
     
-    const oldDateKey = existingOffer.start_date ? existingOffer.start_date.toISOString().split("T")[0] : null;
-    const newDateKey = updates.start_date ? new Date(updates.start_date).toISOString().split("T")[0] : oldDateKey;
+    const oldParts = existingOffer.start_date ? getIstDateParts(existingOffer.start_date) : null;
+    const oldDateKey = oldParts ? `${oldParts.year}-${String(oldParts.month + 1).padStart(2, "0")}-${String(oldParts.day).padStart(2, "0")}` : null;
+    const newStart = updates.start_date ? parseIstStartDate(updates.start_date) : existingOffer.start_date;
+    const newParts = newStart ? getIstDateParts(newStart) : null;
+    const newDateKey = newParts ? `${newParts.year}-${String(newParts.month + 1).padStart(2, "0")}-${String(newParts.day).padStart(2, "0")}` : oldDateKey;
 
     // Check availability parameters IF the offer is shifting TO calendar, or CHANGING calendar dates
     if (newDisplayType === "calendar" && (oldDisplayType !== "calendar" || oldDateKey !== newDateKey)) {
@@ -876,9 +877,10 @@ export const updateOffer = async (req, res) => {
       updates.start_date = normalizeDate(updates.start_date);
     }
     if (updates.end_date) {
-      const parsedEnd = new Date(updates.end_date);
-      parsedEnd.setUTCHours(23, 59, 59, 999);
-      updates.end_date = parsedEnd;
+      updates.end_date = parseIstEndDate(updates.end_date);
+      if (!updates.end_date) {
+        return res.status(400).json({ success: false, message: "Invalid end date." });
+      }
     }
 
     // Execute database changes
@@ -1009,23 +1011,10 @@ export const getActiveOffersForToday = async (req, res) => {
   try {
     const { display_type } = req.query; // Optional filter: 'banner', 'calendar', or 'all'
     
-    // 1. Calculate Today's start and end boundaries explicitly in IST (+5:30)
     const now = new Date();
-    
-    
-    // Convert current UTC time to IST components
-    const istTime = new Date(now.getTime() + (5.5 * 60 * 60 * 1000));
-    
-    // Create the exact start boundary of "Today" in IST (00:00:00.000)
-    const todayStartIST = new Date(Date.UTC(
-      istTime.getUTCFullYear(),
-      istTime.getUTCMonth(),
-      istTime.getUTCDate(),
-      0, 0, 0, 0
-    ));
-
-    // Shift back by 5.5 hours to get the exact UTC timestamp for IST midnight
-    const searchThresholdUTC = new Date(todayStartIST.getTime() - (5.5 * 60 * 60 * 1000));
+    const todayBounds = getIstDayBounds(now);
+    const searchThresholdUTC = todayBounds.start;
+    const todayEndUTC = todayBounds.end;
 
     // 2. Build the query object
     // Rules: 
@@ -1036,7 +1025,7 @@ export const getActiveOffersForToday = async (req, res) => {
       is_deleted: false,
       is_active: true,
       start_date: { $lte: now },                  // Campaign has officially kicked off
-      end_date: { $gte: searchThresholdUTC }      // Campaign ends sometime today or anytime in the future
+      end_date: { $gte: searchThresholdUTC }      // Campaign ends today or in the future
     };
 
     // 3. Handle optional display layout structures
@@ -1155,11 +1144,8 @@ export const getAllOffersAdmin = async (req, res) => {
 
     // 5. Date Range Filtering (Inclusive)
     if (startDate && endDate) {
-      const start = new Date(startDate);
-      start.setUTCHours(0, 0, 0, 0);
-
-      const end = new Date(endDate);
-      end.setUTCHours(23, 59, 59, 999);
+      const start = parseIstStartDate(startDate);
+      const end = parseIstEndDate(endDate);
 
       andConditions.push({
         createdAt: { $gte: start, $lte: end }
@@ -1342,11 +1328,11 @@ export const revivePastOffer = async (req, res) => {
     }
 
     // 2. Strict Timezone Normalization matching BachatBazarr engine rules
-    const finalStartDate = new Date(start_date);
-    finalStartDate.setUTCHours(0, 0, 0, 0);
-
-    const finalEndDate = new Date(end_date);
-    finalEndDate.setUTCHours(23, 59, 59, 999);
+    const finalStartDate = parseIstStartDate(start_date);
+    const finalEndDate = parseIstEndDate(end_date);
+    if (!finalStartDate || !finalEndDate) {
+      return res.status(400).json({ success: false, message: "Invalid start_date or end_date." });
+    }
 
     if (finalEndDate < finalStartDate) {
       return res.status(400).json({ success: false, message: "End date cannot occur before the start date." });
@@ -1479,11 +1465,12 @@ export const revivePastOffersBatch = async (req, res) => {
         continue;
       }
 
-      const finalStartDate = new Date(startDate);
-      finalStartDate.setUTCHours(0, 0, 0, 0);
-
-      const finalEndDate = new Date(endDate);
-      finalEndDate.setUTCHours(23, 59, 59, 999);
+      const finalStartDate = parseIstStartDate(startDate);
+      const finalEndDate = parseIstEndDate(endDate);
+      if (!finalStartDate || !finalEndDate) {
+        failedOffers.push({ id, reason: "Invalid start_date or end_date." });
+        continue;
+      }
 
       if (finalEndDate < finalStartDate) {
         failedOffers.push({ id, reason: "End date cannot be prior to start date." });
@@ -1575,9 +1562,11 @@ export const getOffersStatsSummary = async (req, res) => {
       });
     }
 
-    const currentStart = new Date(startDate);
-    const currentEnd = new Date(endDate);
-    currentEnd.setUTCHours(23, 59, 59, 999); // Cover the full boundary of the final day
+    const currentStart = parseIstStartDate(startDate);
+    const currentEnd = parseIstEndDate(endDate);
+    if (!currentStart || !currentEnd) {
+      return res.status(400).json({ success: false, message: "Invalid startDate or endDate." });
+    }
 
     // --- AUTOMATIC TREND RANGE COMPUTATION ---
     // Calculate the length of the selected window in milliseconds to dynamically compute the historical comparison baseline

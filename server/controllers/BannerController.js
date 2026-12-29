@@ -1,6 +1,7 @@
 import Offer from "../models/offerModel.js";
 import BannerType from "../models/BannerTypeModel.js";
 import Area from "../models/AreaModel.js";
+import { parseIstStartDate, parseIstEndDate } from "../utils/istDateUtils.js";
 
 export const createBannerOffer = async (req, res) => {
   try {
@@ -38,12 +39,12 @@ export const createBannerOffer = async (req, res) => {
     }
 
     // 3. Timeframe Windows Normalization
-    const finalStartDate = start_date ? new Date(start_date) : new Date();
-    const finalEndDate = end_date ? new Date(end_date) : undefined;
-    
-    finalStartDate.setUTCHours(0, 0, 0, 0);
+    const finalStartDate = parseIstStartDate(start_date, true);
+    const finalEndDate = parseIstEndDate(end_date);
+    if (!finalStartDate || (end_date && !finalEndDate)) {
+      return res.status(400).json({ success: false, message: "Invalid start_date or end_date." });
+    }
     if (finalEndDate) {
-      finalEndDate.setUTCHours(23, 59, 59, 999);
       if (finalStartDate > finalEndDate) {
         return res.status(400).json({ success: false, message: "Start date cannot exceed the campaign end date." });
       }

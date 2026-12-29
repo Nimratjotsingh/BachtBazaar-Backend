@@ -1,4 +1,5 @@
 import Offer from "../models/offerModel.js";
+import { parseIstStartDate, parseIstEndDate } from "../utils/istDateUtils.js";
 
 /**
  * GET /api/merchant/offers/expired
@@ -116,8 +117,11 @@ export const republishOffer = async (req, res) => {
       });
     }
 
-    const newStart = start_date ? new Date(start_date) : new Date();
-    const newEnd = new Date(end_date);
+    const newStart = parseIstStartDate(start_date, true);
+    const newEnd = parseIstEndDate(end_date);
+    if (!newStart || !newEnd) {
+      return res.status(400).json({ success: false, message: "Invalid start_date or end_date." });
+    }
 
     if (newEnd <= newStart) {
       return res.status(400).json({

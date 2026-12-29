@@ -14,6 +14,7 @@ import MerchantDailyAnalytics from "../models/MerchantDailyAnalytics.js";
 
 import UserOfferReview from "../models/userOfferReviewModel.js";
 import ComboOffer from "../models/ComboOfferModel.js";
+import { getIstDayBounds, getIstMinutesOfDay, getIstDateParts } from "../utils/istDateUtils.js";
 
 
 export const getAllShops = async (req, res) => {
@@ -165,7 +166,7 @@ const isTimeInWindow = (startTime, endTime, targetDate = new Date()) => {
   const [startHour, startMin] = startTime.split(":").map(Number);
   const [endHour, endMin] = endTime.split(":").map(Number);
 
-  const currentMinutes = targetDate.getHours() * 60 + targetDate.getMinutes();
+  const currentMinutes = getIstMinutesOfDay(targetDate);
   const windowStart = startHour * 60 + startMin;
   const windowEnd = endHour * 60 + endMin;
 
@@ -1691,7 +1692,7 @@ const checkShopOpenStatus = (shop, targetDate = new Date()) => {
   const [openHour, openMin] = (todaySchedule.open || "00:00").split(":").map(Number);
   const [closeHour, closeMin] = (todaySchedule.close || "23:59").split(":").map(Number);
 
-  const currentMinutes = targetDate.getHours() * 60 + targetDate.getMinutes();
+  const currentMinutes = getIstMinutesOfDay(targetDate);
   const openMinutes = openHour * 60 + openMin;
   const closeMinutes = closeHour * 60 + closeMin;
 
@@ -2271,9 +2272,9 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
       const year = Number(dateParts[1]);
       const month = Number(dateParts[2]);
       const day = Number(dateParts[3]);
-
-      targetDateStart = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
-      targetDateEnd = new Date(Date.UTC(year, month - 1, day, 23, 59, 59, 999));
+      const bounds = getIstDayBounds(`${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+      targetDateStart = bounds.start;
+      targetDateEnd = bounds.end;
       formattedTargetDate = `${dateParts[1]}-${dateParts[2]}-${dateParts[3]}`;
     } else {
       const parsed = new Date(date);
@@ -2283,13 +2284,11 @@ export const getNearbyCalendarOffersForUser = async (req, res) => {
           message: "Provided 'date' is formatted as an invalid date timestamp.",
         });
       }
-      targetDateStart = new Date(
-        Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), 0, 0, 0, 0)
-      );
-      targetDateEnd = new Date(
-        Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate(), 23, 59, 59, 999)
-      );
-      formattedTargetDate = targetDateStart.toISOString().split("T")[0];
+      const parts = getIstDateParts(parsed);
+      const bounds = getIstDayBounds(parsed);
+      targetDateStart = bounds.start;
+      targetDateEnd = bounds.end;
+      formattedTargetDate = parts ? `${parts.year}-${String(parts.month + 1).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}` : null;
     }
 
     if (isNaN(targetDateStart.getTime())) {

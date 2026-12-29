@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Offer from "../models/offerModel.js";
 import Area from "../models/AreaModel.js";
 import CalendarConfig from "../models/calenderConfigModel.js";
+import { parseIstStartDate, parseIstEndDate } from "../utils/istDateUtils.js";
 
 /**
  * Helper to safely extract uploaded thumbnail path from req
@@ -69,8 +70,11 @@ export const saveOfferDraft = async (req, res) => {
     }
 
     // 4. Process Date Fields
-    const startDate = data.start_date ? new Date(data.start_date) : undefined;
-    const endDate = data.end_date ? new Date(data.end_date) : undefined;
+    const startDate = parseIstStartDate(data.start_date);
+    const endDate = parseIstEndDate(data.end_date);
+    if ((data.start_date && !startDate) || (data.end_date && !endDate)) {
+      return res.status(400).json({ success: false, message: "Invalid start_date or end_date." });
+    }
 
     // 5. Construct Draft Document
     const newDraft = new Offer({
@@ -317,7 +321,6 @@ export const publishOfferDraft = async (req, res) => {
       // Check Regional Sector Capacity Slots
       const globalDefaultLimit = 5;
       const targetDateLookup = new Date(draft.start_date);
-      targetDateLookup.setUTCHours(0, 0, 0, 0);
 
       const areaMerchantIds = await mongoose
         .model("MerchantShop")
@@ -366,7 +369,6 @@ export const publishOfferDraft = async (req, res) => {
     // 5. Increment Sector Calendar Slot Count
     if (draft.display_type === "calendar") {
       const targetDateLookup = new Date(draft.start_date);
-      targetDateLookup.setUTCHours(0, 0, 0, 0);
 
       await CalendarConfig.findOneAndUpdate(
         { area_id: targetAreaId, date: targetDateLookup },

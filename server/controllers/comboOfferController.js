@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import ComboOffer from "../models/ComboOfferModel.js";
 import MerchantShop from "../models/merchantShopModel.js";
 import Product from "../models/productModel.js";
+import { parseIstStartDate, parseIstEndDate } from "../utils/istDateUtils.js";
 
 /**
  * POST /api/merchant/combo-offers/create
@@ -49,10 +50,11 @@ export const createComboOffer = async (req, res) => {
     }
 
     // 3. Date Validation
-    const startDateObj = new Date(start_date);
-    const endDateObj = new Date(end_date);
-    startDateObj.setUTCHours(0, 0, 0, 0);
-    endDateObj.setUTCHours(23, 59, 59, 999);
+    const startDateObj = parseIstStartDate(start_date);
+    const endDateObj = parseIstEndDate(end_date);
+    if (!startDateObj || !endDateObj) {
+      return res.status(400).json({ success: false, message: "Invalid start_date or end_date." });
+    }
 
     if (startDateObj > endDateObj) {
       return res.status(400).json({
