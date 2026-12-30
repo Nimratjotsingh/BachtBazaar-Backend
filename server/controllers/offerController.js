@@ -108,7 +108,7 @@ export const getMerchantSlotStatus = async (req, res) => {
     if (!closestArea) {
       return res.status(404).json({
         success: false,
-        message: "The coordinates do not fall within any operational BachatBazarr geofenced Area boundaries."
+        message: "The coordinates do not fall within any operational NearEt geofenced Area boundaries."
       });
     }
 
@@ -1327,7 +1327,7 @@ export const revivePastOffer = async (req, res) => {
       return res.status(404).json({ success: false, message: "Target campaign asset not found." });
     }
 
-    // 2. Strict Timezone Normalization matching BachatBazarr engine rules
+    // 2. Strict IST Normalization matching NearEt engine rules
     const finalStartDate = parseIstStartDate(start_date);
     const finalEndDate = parseIstEndDate(end_date);
     if (!finalStartDate || !finalEndDate) {

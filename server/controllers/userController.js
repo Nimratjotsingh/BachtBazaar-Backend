@@ -128,10 +128,38 @@ export const sendOtpNew= async(req,res)=>{
 export const sendOtp = async (req, res) => {
   try {
     const { phone } = validate(phoneSchema, req.body);
+    const reqType = String(req.body.reqType || "login").trim().toLowerCase();
+
+    if (!["login", "signup"].includes(reqType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reqType. Use 'login' or 'signup'.",
+      });
+    }
     
     const formattedPhone = formatPhone(phone);
-    console.log(formattedPhone)
-    const user = await User.findOne({ phone: formattedPhone });
+    const user = await User.findOne({
+      phone: formattedPhone,
+      isDeleted: { $ne: true },
+    });
+
+    if (reqType === "login" && !user) {
+      return res.status(404).json({
+        success: false,
+        reqType,
+        exists: false,
+        message: "User account not found. Please sign up first.",
+      });
+    }
+
+    if (reqType === "signup" && user) {
+      return res.status(409).json({
+        success: false,
+        reqType,
+        exists: true,
+        message: "User account already exists. Please login instead.",
+      });
+    }
 
     // Clean phone number (strip spaces/plus) for MSG91 (e.g., 919478273358)
     const cleanedMobile = formattedPhone.replace(/\D/g, "");
@@ -171,6 +199,7 @@ export const sendOtp = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      reqType,
       exists: !!user,
       requestId: msg91Data.request_id,
       message: "OTP sent successfully.",
@@ -204,7 +233,7 @@ export const getProfileImage = async (req, res) => {
 
 export const retryOtp = async (req, res) => {
   try {
-    const { phone, retryType } = req.body;
+    const { phone, retryType, reqType } = req.body;
 
     if (!phone) {
       return res.status(400).json({
@@ -213,7 +242,34 @@ export const retryOtp = async (req, res) => {
       });
     }
 
+    const normalizedReqType = String(reqType || "login").trim().toLowerCase();
+    if (!["login", "signup"].includes(normalizedReqType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reqType. Use 'login' or 'signup'.",
+      });
+    }
+
     const formattedPhone = typeof formatPhone === "function" ? formatPhone(phone) : phone;
+    const user = await User.findOne({ phone: formattedPhone, isDeleted: { $ne: true } });
+
+    if (normalizedReqType === "login" && !user) {
+      return res.status(404).json({
+        success: false,
+        reqType: normalizedReqType,
+        exists: false,
+        message: "User account not found. Please sign up first.",
+      });
+    }
+
+    if (normalizedReqType === "signup" && user) {
+      return res.status(409).json({
+        success: false,
+        reqType: normalizedReqType,
+        exists: true,
+        message: "User account already exists. Please login instead.",
+      });
+    }
     const cleanedMobile = String(formattedPhone).replace(/\D/g, "");
     const validRetryType = retryType && retryType.toLowerCase() === "voice" ? "voice" : "text";
 
@@ -249,6 +305,8 @@ export const retryOtp = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: msg91Data.message || "OTP resent successfully.",
+      reqType: normalizedReqType,
+      exists: !!user,
       retryType: validRetryType,
     });
   } catch (error) {

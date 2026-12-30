@@ -28,6 +28,7 @@ const merchantBusinessDocSchema = new mongoose.Schema(
     shopRegistrationImage: imageSchema,
     fssaiImage: imageSchema,
     panImage: imageSchema,
+    udhyamImage: imageSchema,
     aadhaarFrontImage: imageSchema,
     aadhaarBackImage: imageSchema,
 

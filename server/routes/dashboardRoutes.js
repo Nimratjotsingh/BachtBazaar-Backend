@@ -3,11 +3,14 @@ import {
   getAnalyticsSummary, 
   getLiveActivities, 
   getSystemLoadMetrics, 
-  exportPlatformReport 
+  exportPlatformReport,
+  trackDashboardRequest
 } from "../controllers/dashboardController.js";
 import { protectSuperAdmin } from "../middleware/superAuthMiddleware.js"; // Security gateway verification check
 
 const router = express.Router();
+
+router.use(trackDashboardRequest);
 
 // --- BINDING PROTECTED ANALYTICS DATA STREAMS ---
 router.get("/analytics-summary", protectSuperAdmin, getAnalyticsSummary);

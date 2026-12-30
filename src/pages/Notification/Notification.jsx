@@ -295,16 +295,16 @@ const AdminNotificationCenter = ({ token }) => {
               <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
                 Live Device Banner Preview
               </span>
-              <span className="text-[10px] text-slate-500 font-mono">BachatBazarr OS</span>
+              <span className="text-[10px] text-slate-500 font-mono">NearEt OS</span>
             </div>
 
             <div className="bg-slate-800/90 border border-slate-700 p-4 rounded-2xl shadow-2xl space-y-2 backdrop-blur-md">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-5 h-5 bg-blue-600 rounded-lg flex items-center justify-center font-black text-[9px] text-white">
-                    BB
+                    NE
                   </div>
-                  <span className="text-[11px] font-extrabold text-slate-200">BachatBazarr</span>
+                  <span className="text-[11px] font-extrabold text-slate-200">NearEt</span>
                 </div>
                 <span className="text-[9px] font-mono text-slate-400">now</span>
               </div>

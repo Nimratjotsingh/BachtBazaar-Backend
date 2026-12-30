@@ -249,11 +249,11 @@ const DashboardLayout = ({ token, onLogout }) => {
         <div className="h-20 flex items-center px-6 border-b border-sky-50 justify-between">
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="min-w-[40px] h-10 bg-sky-600 rounded-lg flex items-center justify-center shadow-md">
-              <span className="text-white font-bold text-xl italic">B</span>
+              <span className="text-white font-bold text-xl italic">N</span>
             </div>
             {(isSidebarOpen || window.innerWidth < 1024) && (
               <span className="text-xl font-extrabold text-sky-900 tracking-tighter">
-                Bachtt<span className="text-sky-500">Bazaar</span>
+                Near<span className="text-sky-500">Et</span>
               </span>
             )}
           </div>

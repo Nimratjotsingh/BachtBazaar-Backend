@@ -138,12 +138,22 @@ export const getMerchantCompleteDetailsForAdmin = async (req, res) => {
       udhyamImage: personalDocs.udhyamImage?.data ? { contentType: personalDocs.udhyamImage.contentType, uploaded: true } : null,
     } : null;
 
+    const sanitizedBusinessDocs = businessDocs ? {
+      ...businessDocs,
+      gstImage: businessDocs.gstImage?.data ? { contentType: businessDocs.gstImage.contentType, uploaded: true } : null,
+      tradeLicenseImage: businessDocs.tradeLicenseImage?.data ? { contentType: businessDocs.tradeLicenseImage.contentType, uploaded: true } : null,
+      shopRegistrationImage: businessDocs.shopRegistrationImage?.data ? { contentType: businessDocs.shopRegistrationImage.contentType, uploaded: true } : null,
+      fssaiImage: businessDocs.fssaiImage?.data ? { contentType: businessDocs.fssaiImage.contentType, uploaded: true } : null,
+      panImage: businessDocs.panImage?.data ? { contentType: businessDocs.panImage.contentType, uploaded: true } : null,
+      udhyamImage: businessDocs.udhyamImage?.data ? { contentType: businessDocs.udhyamImage.contentType, uploaded: true } : null,
+    } : null;
+
     return res.status(200).json({
       success: true,
       data: {
         merchant,
         shops,
-        businessDocs: businessDocs || null,
+        businessDocs: sanitizedBusinessDocs,
         personalDocs: sanitizedPersonalDocs,
         editRequests,
       },

@@ -38,6 +38,17 @@ const Dashboard = ({ token }) => {
   const [systemLoad, setSystemLoad] = useState({ reqPerSec: 0, concurrent: 0, serverLoad: 0, memory: 0, history: [] });
   const [systemStatus, setSystemStatus] = useState({ server: "Operational", database: "Operational", api: "Operational", payment: "Operational" });
   const [topCategory, setTopCategory] = useState("Loading...");
+  const [insights, setInsights] = useState({
+    highestAttritionStep: "Loading...",
+    highestAttritionCount: 0,
+    activeDeploymentPercent: 0,
+    peakActivityWindow: "Loading...",
+    merchantOfferConversion: 0,
+    liveOffers: 0,
+    totalShops: 0,
+    pendingNotifications: 0
+  });
+  const [healthPercent, setHealthPercent] = useState(100);
 
   const headers = useMemo(() => buildAuthHeaders(token), [token]);
 
@@ -61,6 +72,7 @@ const Dashboard = ({ token }) => {
         setFunnelData(journeyFunnel);
         setProblemInsights(problems);
         setTopCategory(insights.topCategory || "Food & Beverages");
+        setInsights(insights);
       }
 
       if (activitiesRes.data.success) {
@@ -70,6 +82,11 @@ const Dashboard = ({ token }) => {
       if (loadRes.data.success) {
         setSystemLoad(loadRes.data.loadMetrics);
         setSystemStatus(loadRes.data.statusMap);
+        const load = loadRes.data.loadMetrics;
+        const isDatabaseHealthy = loadRes.data.statusMap.database === "Operational";
+        setHealthPercent(isDatabaseHealthy
+          ? Math.max(0, Math.round(100 - Math.max(load.serverLoad, load.memory) * 0.15))
+          : 50);
       }
 
     } catch (err) {
@@ -107,7 +124,7 @@ const Dashboard = ({ token }) => {
       const url = window.URL.createObjectURL(new Blob([response.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `BachatBazarr_PlatformReport_${new Date().toISOString().split('T')[0]}.csv`);
+      link.setAttribute('download', `NearEt_PlatformReport_${new Date().toISOString().split('T')[0]}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -188,7 +205,11 @@ const Dashboard = ({ token }) => {
 
           <div className="relative p-2 bg-white border border-slate-200 rounded-lg text-slate-500 shadow-sm hover:text-slate-800 transition cursor-pointer">
             <Bell size={16} />
-            <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black w-4 h-4 flex items-center justify-center rounded-full animate-pulse">3</span>
+            {insights.pendingNotifications > 0 && (
+              <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[9px] font-black min-w-4 h-4 px-1 flex items-center justify-center rounded-full animate-pulse">
+                {insights.pendingNotifications}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-3 ml-2 border-l border-slate-200 pl-4">
@@ -324,15 +345,15 @@ const Dashboard = ({ token }) => {
              <div className="relative size-32 mb-4">
                 <div className="absolute inset-0 rounded-full border-[10px] border-emerald-500 border-t-transparent flex items-center justify-center rotate-45">
                     <div className="text-center -rotate-45">
-                        <p className="text-2xl font-black text-slate-800">99.2%</p>
+                        <p className="text-2xl font-black text-slate-800">{healthPercent}%</p>
                         <p className="text-[9px] font-black uppercase tracking-wider text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100 mt-0.5">Healthy</p>
                     </div>
                 </div>
              </div>
              <p className="font-extrabold text-slate-900 text-sm tracking-wide uppercase mt-1">Telemetry Framework Health</p>
              <div className="grid grid-cols-2 gap-x-6 gap-y-2 w-full px-4 mt-3 border-t border-slate-50 pt-3">
-                <div className="flex justify-between text-xs font-semibold"><span className="text-slate-400">User App Gateway</span> <span className="text-emerald-600">Active</span></div>
-                <div className="flex justify-between text-xs font-semibold"><span className="text-slate-400">Merchant API Server</span> <span className="text-emerald-600">Active</span></div>
+                <div className="flex justify-between text-xs font-semibold"><span className="text-slate-400">API Server</span> <span className={systemStatus.api === "Operational" ? "text-emerald-600" : "text-rose-600"}>{systemStatus.api}</span></div>
+                <div className="flex justify-between text-xs font-semibold"><span className="text-slate-400">Database</span> <span className={systemStatus.database === "Operational" ? "text-emerald-600" : "text-rose-600"}>{systemStatus.database}</span></div>
              </div>
           </div>
 
@@ -366,7 +387,7 @@ const Dashboard = ({ token }) => {
               </div>
               <h3 className="font-black text-base tracking-tight mb-1">Dynamic Conversion Insight</h3>
               <p className="text-xs text-blue-200/90 leading-relaxed font-medium mb-4">
-                Redemption checks indicate peak transactional visibility scaling happens between <span className="text-white font-bold bg-white/10 px-1 py-0.5 rounded">6:00 PM - 9:00 PM</span>. Allocating calendar caps onto holiday frames drops attrition levels by 21.4%.
+                Highest recorded activity is <span className="text-white font-bold bg-white/10 px-1 py-0.5 rounded">{insights.peakActivityWindow}</span>. The largest funnel gap is <span className="text-white font-bold">{insights.highestAttritionStep}</span>, with {insights.highestAttritionCount.toLocaleString("en-IN")} merchants affected.
               </p>
             </div>
             <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-blue-500/10 rounded-full blur-2xl pointer-events-none"></div>
@@ -396,11 +417,11 @@ const Dashboard = ({ token }) => {
       {/* --- MICRO INSIGHTS FOOTER SUMMARY BAR --- */}
       <div className="mt-6 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4">
         {[
-          { label: 'Highest Platform Attrition Step', val: 'Verification Funnel Block', icon: '🚨' },
-          { label: 'Active Merchant Deployment Cap', val: '74.6% Live Campaigns', icon: '🎯' },
-          { label: 'Peak Hourly Conversion Acceleration', val: '6:00 PM - 9:00 PM Window', icon: '⏱️' },
+          { label: 'Highest Platform Attrition Step', val: `${insights.highestAttritionStep} (${insights.highestAttritionCount.toLocaleString('en-IN')})`, icon: '🚨' },
+          { label: 'Active Merchant Campaign Deployment', val: `${insights.activeDeploymentPercent}% With Live Campaigns`, icon: '🎯' },
+          { label: 'Peak Recorded Activity Window', val: insights.peakActivityWindow, icon: '⏱️' },
           { label: 'Top Transacting Inventory Category', val: topCategory, icon: '⚡' },
-          { label: 'Sign-up Conversion Deadlock Range', val: '45% Delayed Campaign Deployment', icon: '📈' },
+          { label: 'Merchant Campaign Conversion', val: `${insights.merchantOfferConversion}% of Merchants`, icon: '📈' },
         ].map((item, i) => (
           <div key={i} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex items-center gap-3 hover:bg-slate-50/50 transition-colors">
             <span className="text-xl flex-shrink-0 bg-slate-50 p-1.5 rounded-lg border border-slate-100/50 shadow-inner">{item.icon}</span>

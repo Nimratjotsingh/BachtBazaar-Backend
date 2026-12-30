@@ -196,7 +196,7 @@ const StaffDashboardLayout = ({ token, onLogout }) => {
                 Staff Operations
               </span>
               <span className="text-[10px] text-indigo-500 font-medium uppercase">
-                BachatBazaar Portal
+                NearEt Portal
               </span>
             </div>
             <div className="w-9 h-9 rounded-full bg-indigo-600 flex items-center justify-center text-white font-bold border-2 border-indigo-100 shrink-0">
@@ -214,7 +214,7 @@ const StaffDashboardLayout = ({ token, onLogout }) => {
 
         {/* Responsive Footer */}
         <footer className="py-4 px-6 sm:px-10 text-[10px] uppercase tracking-widest text-sky-400 font-bold flex flex-col sm:flex-row justify-between items-center gap-2 border-t border-sky-100 bg-white">
-          <span>© 2026 BachatBazaar Staff Terminal</span>
+          <span>© 2026 NearEt Staff Terminal</span>
           <div className="flex gap-4">
             <a href="#" className="hover:text-sky-600">
               Staff Guidelines

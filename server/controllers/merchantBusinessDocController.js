@@ -2,106 +2,140 @@ import Merchant from "../models/merchantModel.js";
 import MerchantBusinessDoc from "../models/merchantBusinessDocModel.js";
 import {dispatchAsyncAadhaarVerification,dispatchAsyncPanVerification,fetchTaskStatusFromIdfy,normalizeToYYYYMMDD, dispatchAsyncGstVerification,dispatchAsyncFssaiVerification,dispatchAsyncDrivingLicenseVerification,dispatchAsyncUdyamVerification} from '../services/idfyService.js'
 import fs from "fs/promises";
+import MerchantEditRequest from "../models/MerchantEditRequestModel.js";
 
 export const upsertBusinessDocs = async (req, res) => {
   try {
+    if (!req.merchant?._id) {
+      return res.status(401).json({
+        success: false,
+        message: "Access Denied: Merchant authentication required.",
+      });
+    }
+
     const merchant = await Merchant.findById(req.merchant._id);
-    if (!merchant) return res.status(404).json({ message: "Merchant not found" });
+    if (!merchant) {
+      return res.status(404).json({
+        success: false,
+        message: "Merchant not found.",
+      });
+    }
 
     const update = {};
 
-    if (req.body.gstNumber) update.gstNumber = req.body.gstNumber;
-    if (req.body.tradeLicenseNumber) update.tradeLicenseNumber = req.body.tradeLicenseNumber;
-    if (req.body.shopRegistrationNumber) update.shopRegistrationNumber = req.body.shopRegistrationNumber;
-    if (req.body.fssaiNumber) update.fssaiNumber = req.body.fssaiNumber;
-    if (req.body.panNumber) update.panNumber = String(req.body.panNumber).toUpperCase();
-    
+    // --- 1. Text / Registration Number Fields ---
+    if (req.body.gstNumber !== undefined && String(req.body.gstNumber).trim()) {
+      update.gstNumber = String(req.body.gstNumber).trim().toUpperCase();
+    }
+
+    if (
+      req.body.tradeLicenseNumber !== undefined &&
+      String(req.body.tradeLicenseNumber).trim()
+    ) {
+      update.tradeLicenseNumber = String(req.body.tradeLicenseNumber).trim().toUpperCase();
+    }
+
+    if (
+      req.body.shopRegistrationNumber !== undefined &&
+      String(req.body.shopRegistrationNumber).trim()
+    ) {
+      update.shopRegistrationNumber = String(req.body.shopRegistrationNumber)
+        .trim()
+        .toUpperCase();
+    }
+
+    if (req.body.fssaiNumber !== undefined && String(req.body.fssaiNumber).trim()) {
+      update.fssaiNumber = String(req.body.fssaiNumber).trim();
+    }
+
+    if (req.body.panNumber !== undefined && String(req.body.panNumber).trim()) {
+      update.panNumber = String(req.body.panNumber).trim().toUpperCase();
+    }
+
     // --- Udyam Number Mapping ---
-    if (req.body.udhyamNumber || req.body.uamNumber || req.body.udyamNumber) {
-      update.udhyamNumber = String(req.body.udhyamNumber || req.body.uamNumber || req.body.udyamNumber).trim().toUpperCase();
+    const rawUdyam =
+      req.body.udhyamNumber ?? req.body.uamNumber ?? req.body.udyamNumber;
+    if (rawUdyam !== undefined && String(rawUdyam).trim()) {
+      update.udhyamNumber = String(rawUdyam).trim().toUpperCase();
     }
 
-    const gstImageFile = req.files?.gstImage?.[0];
-    const tradeLicenseImageFile = req.files?.tradeLicenseImage?.[0];
-    const shopRegistrationImageFile = req.files?.shopRegistrationImage?.[0];
-    const fssaiImageFile = req.files?.fssaiImage?.[0];
-    const panImageFile = req.files?.panImage?.[0];
-    const udhyamImageFile = req.files?.udhyamImage?.[0] || req.files?.udyamImage?.[0];
-
-    if (gstImageFile) {
-      update.gstImage = {
-        data: gstImageFile.buffer,
-        contentType: gstImageFile.mimetype
+    // --- 2. Uploaded Document Images Mapping ---
+    const mapImageField = async (file) => {
+      if (!file) return null;
+      let imageBuffer = file.buffer;
+      if (!imageBuffer && file.path) {
+        imageBuffer = await fs.readFile(file.path);
+      }
+      if (!imageBuffer) return null;
+      return {
+        data: imageBuffer,
+        contentType: file.mimetype,
       };
+    };
+
+    const imageMappings = [
+      { key: "gstImage", file: req.files?.gstImage?.[0] },
+      { key: "tradeLicenseImage", file: req.files?.tradeLicenseImage?.[0] },
+      { key: "shopRegistrationImage", file: req.files?.shopRegistrationImage?.[0] },
+      { key: "fssaiImage", file: req.files?.fssaiImage?.[0] },
+      { key: "panImage", file: req.files?.panImage?.[0] },
+      {
+        key: "udhyamImage",
+        file: req.files?.udhyamImage?.[0] || req.files?.udyamImage?.[0],
+      },
+    ];
+
+    for (const { key, file } of imageMappings) {
+      const mapped = await mapImageField(file);
+      if (mapped) {
+        update[key] = mapped;
+      }
     }
 
-    if (tradeLicenseImageFile) {
-      update.tradeLicenseImage = {
-        data: tradeLicenseImageFile.buffer,
-        contentType: tradeLicenseImageFile.mimetype
-      };
+    if (Object.keys(update).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No business docs payload provided.",
+      });
     }
 
-    if (shopRegistrationImageFile) {
-      update.shopRegistrationImage = {
-        data: shopRegistrationImageFile.buffer,
-        contentType: shopRegistrationImageFile.mimetype
-      };
-    }
-
-    if (fssaiImageFile) {
-      update.fssaiImage = {
-        data: fssaiImageFile.buffer,
-        contentType: fssaiImageFile.mimetype
-      };
-    }
-
-    if (panImageFile) {
-      update.panImage = {
-        data: panImageFile.buffer,
-        contentType: panImageFile.mimetype
-      };
-    }
-
-    // --- Udyam Image Mapping ---
-    if (udhyamImageFile) {
-      update.udhyamImage = {
-        data: udhyamImageFile.buffer,
-        contentType: udhyamImageFile.mimetype
-      };
-    }
-
-    const hasPayload = Object.keys(update).length > 0;
-    if (!hasPayload) {
-      return res.status(400).json({ message: "No business docs payload provided" });
-    }
-
+    // --- 3. Upsert Business Documents Record ---
     const doc = await MerchantBusinessDoc.findOneAndUpdate(
       { merchantId: req.merchant._id },
       { $set: update, $setOnInsert: { merchantId: req.merchant._id } },
       { new: true, upsert: true }
     );
-    const allowedEditRequest = await MerchantEditRequest.findOne({
-          merchantId: req.merchant._id,
-          targetModel: "Merchant",
-          status: "allowed",
-        });
 
-    if(allowedEditRequest){
+    // --- 4. Consume Active Edit Request if Allowed ---
+    const allowedEditRequest = await MerchantEditRequest.findOne({
+      merchantId: req.merchant._id,
+      targetModel: { $in: ["Merchant", "MerchantBusinessDoc"] },
+      status: "allowed",
+    });
+
+    if (allowedEditRequest) {
       allowedEditRequest.status = "consumed";
       await allowedEditRequest.save();
     }
-    
-    
-    // --- Updated Merchant Status & Blue Tick Verification Status ---
+
+    // --- 5. Update Merchant Blue Tick Verification Status ---
     await Merchant.findByIdAndUpdate(req.merchant._id, {
-      blueTickStatus: "pending"
+      blueTickStatus: "pending",
     });
 
-    return res.json({ success: true, businessDocsId: doc._id });
+    return res.status(200).json({
+      success: true,
+      message: "Business documents uploaded successfully.",
+      businessDocsId: doc._id,
+      updatedFields: Object.keys(update),
+    });
   } catch (error) {
     console.error("Upsert Business Docs Error:", error);
-    return res.status(500).json({ message: "Upload failed" });
+    return res.status(500).json({
+      success: false,
+      message: "Upload failed.",
+      error: error.message,
+    });
   }
 };
 const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
@@ -514,7 +548,7 @@ export const requestFssaiVerification = async (req, res) => {
 
 
 import MerchantVerificationLog from "../models/MerchantVerificationLogModel.js";
-import MerchantEditRequest from "../models/MerchantEditRequestModel.js";
+
 
 export const checkTaskStatus = async (req, res) => {
   try {

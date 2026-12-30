@@ -125,7 +125,7 @@ const LandingPage = () => {
       <section id="features" className="py-32 px-6">
         <div className="max-w-7xl mx-auto space-y-20">
           <div className="text-center space-y-4">
-            <h2 className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.4em]">Why BachatBazaar?</h2>
+            <h2 className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.4em]">Why NearEt?</h2>
             <p className="text-4xl md:text-5xl font-black text-slate-900 tracking-tight">Experience Retail Innovation</p>
           </div>
 

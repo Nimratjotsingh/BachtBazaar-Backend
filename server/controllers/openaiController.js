@@ -14,7 +14,7 @@ export const autofillListingDetails = async (req, res) => {
     }
 
     const systemPrompt = `
-      You are an expert data-entry assistant for BachatBazarr, an e-commerce marketplace.
+      You are an expert data-entry assistant for NearEt, an e-commerce marketplace.
       Your task is to take a rough description from a merchant, clean up its language, and extract data into a clean JSON object.
       
       Polishing Rules:

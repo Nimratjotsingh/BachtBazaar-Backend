@@ -15,11 +15,25 @@ import { useNavigate } from "react-router-dom";
 // --- Helper: Convert Buffer to Base64 ---
 const getImageUrl = (imageObj) => {
   if (!imageObj) return null;
-  if (typeof imageObj === "string" && imageObj.trim().length > 0) return imageObj;
-  if (!imageObj.data || !imageObj.data.data) return null;
+  if (typeof imageObj === "string" && imageObj.trim().length > 0) {
+    return imageObj.startsWith("data:") ? imageObj : imageObj;
+  }
+  if (!imageObj.data) return null;
+  if (typeof imageObj.data === "string") {
+    return imageObj.data.startsWith("data:")
+      ? imageObj.data
+      : `data:${imageObj.contentType || "image/jpeg"};base64,${imageObj.data}`;
+  }
   try {
+    const byteSource =
+      Array.isArray(imageObj.data.data)
+        ? imageObj.data.data
+        : Array.isArray(imageObj.data)
+          ? imageObj.data
+          : null;
+    if (!byteSource) return null;
     const base64String = btoa(
-      new Uint8Array(imageObj.data.data).reduce(
+      new Uint8Array(byteSource).reduce(
         (data, byte) => data + String.fromCharCode(byte),
         ''
       )
@@ -110,6 +124,20 @@ function MerchantsPage({ token }) {
 
   const headers = useMemo(() => buildAuthHeaders(token), [token]);
 
+  const hasUploadedBusinessDoc = useMemo(() => {
+    if (!fullData?.documents?.business) return false;
+
+    const businessDocs = fullData.documents.business;
+    return Boolean(
+      getImageUrl(businessDocs.gstImage) ||
+      getImageUrl(businessDocs.tradeLicenseImage) ||
+      getImageUrl(businessDocs.shopRegistrationImage) ||
+      getImageUrl(businessDocs.fssaiImage) ||
+      getImageUrl(businessDocs.panImage) ||
+      getImageUrl(businessDocs.udhyamImage)
+    );
+  }, [fullData]);
+
   // --- Fetch Main Table Ledger Listings ---
   const loadMerchants = async () => {
     setLoading(true);
@@ -174,6 +202,10 @@ function MerchantsPage({ token }) {
 
   // --- Toggle / Open Blue Tick Modal ---
   const handleOpenBlueTickModal = (statusType) => {
+    if (statusType === "completed" && !hasUploadedBusinessDoc) {
+      setFeedback("Upload at least one business document before granting the blue tick.");
+      return;
+    }
     setBlueTickActionType(statusType);
     setBlueTickReasonInput(editingMerchant?.blueTickReason || "");
     setIsBlueTickModalOpen(true);
@@ -462,19 +494,21 @@ function MerchantsPage({ token }) {
 
                         {/* Blue Tick Quick Toggle */}
                         <td className="px-4 py-4 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleBlueTickQuick(m._id, m.isBlueTickEnabled)}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
-                              m.isBlueTickEnabled
-                                ? "bg-blue-600 text-white border-blue-600 shadow-xs shadow-blue-200"
-                                : "bg-slate-50 text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
-                            }`}
-                            title={m.isBlueTickEnabled ? "Revoke Blue Tick" : "Grant Verified Blue Tick"}
-                          >
-                            <BadgeCheck size={14} className={m.isBlueTickEnabled ? "text-white" : "text-slate-400"} />
-                            <span>{m.isBlueTickEnabled ? "Enabled" : "Enable"}</span>
-                          </button>
+                          {m.hasBusinessDocs && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleBlueTickQuick(m._id, m.isBlueTickEnabled)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                                m.isBlueTickEnabled
+                                  ? "bg-blue-600 text-white border-blue-600 shadow-xs shadow-blue-200"
+                                  : "bg-slate-50 text-slate-500 border-slate-200 hover:border-blue-300 hover:text-blue-600"
+                              }`}
+                              title={m.isBlueTickEnabled ? "Revoke Blue Tick" : "Grant Verified Blue Tick"}
+                            >
+                              <BadgeCheck size={14} className={m.isBlueTickEnabled ? "text-white" : "text-slate-400"} />
+                              <span>{m.isBlueTickEnabled ? "Enabled" : "Enable"}</span>
+                            </button>
+                          )}
                         </td>
 
                         {/* Status */}
@@ -668,22 +702,24 @@ function MerchantsPage({ token }) {
                                 </p>
                               </div>
                             </div>
-                            <div className="flex gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenBlueTickModal("completed")}
-                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase cursor-pointer"
-                              >
-                                Grant
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenBlueTickModal("rejected")}
-                                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[10px] font-black uppercase cursor-pointer"
-                              >
-                                Decline
-                              </button>
-                            </div>
+                            {hasUploadedBusinessDoc && (
+                              <div className="flex gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBlueTickModal("completed")}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black uppercase cursor-pointer"
+                                >
+                                  Grant
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBlueTickModal("rejected")}
+                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[10px] font-black uppercase cursor-pointer"
+                                >
+                                  Decline
+                                </button>
+                              </div>
+                            )}
                           </div>
                           {fullData.profile?.blueTickReason && (
                             <p className="text-[11px] text-rose-600 bg-rose-50 px-2.5 py-1.5 rounded-xl border border-rose-100 font-medium">
@@ -899,17 +935,19 @@ function MerchantsPage({ token }) {
                       </button>
 
                       {/* Toggle Blue Tick */}
-                      <button
-                        onClick={() => handleOpenBlueTickModal(editingMerchant.isBlueTickEnabled ? "not applied" : "completed")}
-                        className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
-                          editingMerchant.isBlueTickEnabled
-                            ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                            : 'bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10'
-                        }`}
-                      >
-                        <BadgeCheck size={14} />
-                        {editingMerchant.isBlueTickEnabled ? 'Revoke Blue Tick' : 'Grant Blue Tick'}
-                      </button>
+                      {hasUploadedBusinessDoc && (
+                        <button
+                          onClick={() => handleOpenBlueTickModal(editingMerchant.isBlueTickEnabled ? "not applied" : "completed")}
+                          className={`flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+                            editingMerchant.isBlueTickEnabled
+                              ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                              : 'bg-white/10 hover:bg-white/15 text-slate-200 border border-white/10'
+                          }`}
+                        >
+                          <BadgeCheck size={14} />
+                          {editingMerchant.isBlueTickEnabled ? 'Revoke Blue Tick' : 'Grant Blue Tick'}
+                        </button>
+                      )}
 
                       {/* Reject Application */}
                       <button 

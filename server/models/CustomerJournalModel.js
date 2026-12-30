@@ -14,7 +14,7 @@ const customerJournalSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
-    // If the customer is already registered on BachatBazarr, optionally link their userId
+    // If the customer is already registered on NearEt, optionally link their userId
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

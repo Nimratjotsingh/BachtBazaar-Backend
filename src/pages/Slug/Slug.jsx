@@ -116,7 +116,7 @@ const LegalViewPage = () => {
 
           <footer className="mt-20 pt-8 border-t border-slate-100 text-center">
             <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">
-              © {new Date().getFullYear()} BachtBazaar Platform
+              © {new Date().getFullYear()} NearEt Platform
             </p>
           </footer>
         </article>

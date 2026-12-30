@@ -453,7 +453,7 @@ export const getOfferClickDetailsByOfferId = async (req, res) => {
           user: entry.userId
             ? {
                 _id: entry.userId._id,
-                name: entry.userId.name || "BachatBazarr User",
+                name: entry.userId.name || "NearEt User",
                 email: entry.userId.email || null,
                 phone: entry.userId.phone || null,
                 profileImage: entry.userId.profileImage || null,

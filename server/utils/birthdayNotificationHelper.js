@@ -27,7 +27,7 @@ export const sendBirthdayPushNotification = async (
       : `🎂 Happy Birthday, ${recipientName}! Special Gift Inside 🎁`;
 
     const notificationBody = isMerchant
-      ? `BachatBazarr wishes you a prosperous year ahead! Thank you for being a great partner. Check your account for your birthday bonus.`
+      ? `NearEt wishes you a prosperous year ahead! Thank you for being a great partner. Check your account for your birthday bonus.`
       : `Wishing you a fantastic day! Open your app to explore exclusive birthday deals and reward coins reserved just for you.`;
 
     const notificationData = {

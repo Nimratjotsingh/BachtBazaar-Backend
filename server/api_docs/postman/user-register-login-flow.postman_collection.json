@@ -1,7 +1,7 @@
 {
   "info": {
     "_postman_id": "99g7e7e6-e7e3-5b7e-bbe1-7f050f51d5c5",
-    "name": "BachtBazaar User Register + Login Flow (3-Step)",
+    "name": "NearEt User Register + Login Flow (3-Step)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "User workflow: send-otp (phone only) → verify-otp → set-password → login"
   },

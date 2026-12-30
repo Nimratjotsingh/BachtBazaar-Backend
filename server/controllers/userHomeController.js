@@ -443,7 +443,7 @@ export const getShopDetails = async (req, res) => {
         createdAt: rev.createdAt,
         user: {
           _id: rev.userId?._id || null,
-          name: rev.userId?.name || "BachatBazarr User",
+          name: rev.userId?.name || "NearEt User",
           profileImage: rev.userId?.profileImage || null,
         },
       });
@@ -972,7 +972,7 @@ export const getActiveUserOffers = async (req, res) => {
         remainingDays: Math.ceil((new Date(offer.end_date) - rightNow) / (1000 * 60 * 60 * 24)),
         merchant: {
           _id: offer.merchant_id?._id,
-          name: offer.merchant_id?.store_name || offer.merchant_id?.name || "BachatBazarr Partner",
+          name: offer.merchant_id?.store_name || offer.merchant_id?.name || "NearEt Partner",
           avatar: offer.merchant_id?.profileImage || null
         },
         mechanicType: offer.offer_type_id?.label || "General Deal",
@@ -1010,7 +1010,7 @@ export const getActiveUserOffers = async (req, res) => {
         termsAndConditions: combo.terms_and_conditions,
         merchant: {
           _id: combo.merchantId?._id,
-          name: combo.merchantId?.store_name || combo.merchantId?.name || "BachatBazarr Partner",
+          name: combo.merchantId?.store_name || combo.merchantId?.name || "NearEt Partner",
           avatar: combo.merchantId?.profileImage || null
         }
       }));
@@ -1135,7 +1135,7 @@ export const getOfferDetails = async (req, res) => {
       // Hydrated Merchant details Sub-object
       merchant: {
         _id: offer.merchant_id?._id,
-        storeName: offer.merchant_id?.store_name || offer.merchant_id?.name || "BachatBazarr Partner",
+        storeName: offer.merchant_id?.store_name || offer.merchant_id?.name || "NearEt Partner",
         ownerName: offer.merchant_id?.name,
         email: offer.merchant_id?.email,
         phone: offer.merchant_id?.phone || offer.merchant_id?.contact_phone,
@@ -1266,7 +1266,7 @@ export const getCityBannerOffers = async (req, res) => {
         location: offer.location, // GeoJSON [lng, lat] format payload
         merchant: {
           _id: offer.merchant_id?._id,
-          name: offer.merchant_id?.name || "BachatBazarr Partner"
+          name: offer.merchant_id?.name || "NearEt Partner"
         },
         category: offer.category_id ? {
           _id: offer.category_id._id,
@@ -1447,7 +1447,7 @@ export const getCityBannerOffers2 = async (req, res) => {
         location: offer.location, 
         merchant: {
           _id: offer.merchant_id?._id,
-          name: offer.merchant_id?.name || "BachatBazarr Partner"
+          name: offer.merchant_id?.name || "NearEt Partner"
         },
         shop: matchedShop ? {
           _id: matchedShop._id,

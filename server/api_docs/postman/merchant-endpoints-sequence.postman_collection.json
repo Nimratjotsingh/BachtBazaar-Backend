@@ -1,7 +1,7 @@
 {
   "info": {
     "_postman_id": "0f4e9b7a-736d-4ea6-b49b-b35f0f3dd3a0",
-    "name": "BachtBazaar Merchant Endpoint Sequence",
+    "name": "NearEt Merchant Endpoint Sequence",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Merchant onboarding + login + profile/docs/shop sequence"
   },

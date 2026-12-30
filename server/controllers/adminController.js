@@ -14,6 +14,7 @@ export const listMerchants = async (req, res) => {
       role, 
       isVerified, 
       status, 
+      isBlueTickEnabled,
       plan, 
       city 
     } = req.query;
@@ -33,6 +34,10 @@ export const listMerchants = async (req, res) => {
     // 3. Status Filters (unverified, verified, pending, rejected)
     if (status) {
       query.status = status.toLowerCase().trim();
+    }
+
+    if (isBlueTickEnabled !== undefined) {
+      query.isBlueTickEnabled = isBlueTickEnabled === "true";
     }
 
     // 4. Membership Plan Tier Selection Filters
@@ -65,11 +70,34 @@ export const listMerchants = async (req, res) => {
       .select("-password")
       .sort({ createdAt: -1 })
       .skip((parsedPage - 1) * parsedLimit)
-      .limit(parsedLimit);
+      .limit(parsedLimit)
+      .lean();
+
+    const merchantIds = merchants.map((merchant) => merchant._id);
+    const businessDocs = await MerchantBusinessDoc.find({
+      merchantId: { $in: merchantIds },
+      $or: [
+        { "gstImage.data": { $exists: true, $ne: null } },
+        { "tradeLicenseImage.data": { $exists: true, $ne: null } },
+        { "shopRegistrationImage.data": { $exists: true, $ne: null } },
+        { "fssaiImage.data": { $exists: true, $ne: null } },
+        { "panImage.data": { $exists: true, $ne: null } },
+        { "udhyamImage.data": { $exists: true, $ne: null } },
+      ],
+    }).select("merchantId").lean();
+
+    const merchantIdsWithBusinessDocs = new Set(
+      businessDocs.map((doc) => String(doc.merchantId))
+    );
+
+    const merchantsWithDocumentState = merchants.map((merchant) => ({
+      ...merchant,
+      hasBusinessDocs: merchantIdsWithBusinessDocs.has(String(merchant._id)),
+    }));
 
     return res.json({ 
       success: true, 
-      merchants, 
+      merchants: merchantsWithDocumentState, 
       total, 
       page: parsedPage, 
       pages: Math.ceil(total / parsedLimit) 
@@ -241,8 +269,31 @@ export const getMerchant = async (req, res) => {
       return res.status(404).json({ success: false, message: "Merchant not found" });
     }
 
-    // 🔥 Convert images to base64
-    
+    const personalPayload = personalDocs ? personalDocs.toObject() : null;
+    const businessPayload = businessDocs ? businessDocs.toObject() : null;
+
+    if (personalPayload) {
+      ["aadharImage", "panImage", "udhyamImage"].forEach((field) => {
+        personalPayload[field] = personalPayload[field]?.data
+          ? formatBufferImage(personalPayload[field])
+          : null;
+      });
+    }
+
+    if (businessPayload) {
+      [
+        "gstImage",
+        "tradeLicenseImage",
+        "shopRegistrationImage",
+        "fssaiImage",
+        "panImage",
+        "udhyamImage",
+      ].forEach((field) => {
+        businessPayload[field] = businessPayload[field]?.data
+          ? formatBufferImage(businessPayload[field])
+          : null;
+      });
+    }
 
     return res.json({
       success: true,
@@ -250,8 +301,8 @@ export const getMerchant = async (req, res) => {
         profile: merchant,
         shop: shop || null,
         documents: {
-          personal: personalDocs || null,
-          business: businessDocs || null
+          personal: personalPayload,
+          business: businessPayload
         },
         kycStatus: {
           personal: !!personalDocs,
@@ -307,6 +358,35 @@ export const updateMerchantBlueTick = async (req, res) => {
         success: false,
         message: "Merchant profile not found or account has been deleted.",
       });
+    }
+
+    const requestingGrant =
+      blueTickStatus === "completed" ||
+      isBlueTickEnabled === true ||
+      (typeof isBlueTickEnabled === "string" &&
+        isBlueTickEnabled.toLowerCase() === "true");
+
+    if (requestingGrant) {
+      const businessDoc = await MerchantBusinessDoc.findOne({ merchantId }).lean();
+      const hasUploadedBusinessDoc = !!(
+        businessDoc &&
+        (
+          businessDoc.gstImage?.data ||
+          businessDoc.tradeLicenseImage?.data ||
+          businessDoc.shopRegistrationImage?.data ||
+          businessDoc.fssaiImage?.data ||
+          businessDoc.panImage?.data ||
+          businessDoc.udhyamImage?.data
+        )
+      );
+
+      if (!hasUploadedBusinessDoc) {
+        return res.status(400).json({
+          success: false,
+          code: "BUSINESS_DOCUMENT_REQUIRED",
+          message: "Upload at least one business document before enabling the blue tick.",
+        });
+      }
     }
 
     // --- 1. HANDLE BLUE TICK STATUS & REASON UPDATE (IF PROVIDED) ---

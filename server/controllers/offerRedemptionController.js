@@ -1046,7 +1046,7 @@ export const getUserOfferHistory = async (req, res) => {
                 shopSource.shopName ||
                 shopSource.store_name ||
                 shopSource.name ||
-                "BachatBazarr Partner",
+                "NearEt Partner",
               address: shopSource.address || "",
               city: shopSource.city || "",
               phone: shopSource.phone || "",

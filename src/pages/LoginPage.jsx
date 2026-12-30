@@ -4,7 +4,7 @@ import { Eye, EyeOff, Lock, Mail, User, Loader2 } from "lucide-react";
 import { accountClient } from "../lib/api";
 import axios from 'axios';
 
-const BachttBazaarLogin = ({ onLogin }) => {
+const NearEtLogin = ({ onLogin }) => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -149,4 +149,4 @@ const BachttBazaarLogin = ({ onLogin }) => {
   );
 };
 
-export default BachttBazaarLogin;
+export default NearEtLogin;

@@ -89,7 +89,7 @@ export const syncAndCheckContacts = async (req, res) => {
 
       return {
         userId: user._id,
-        registeredName: user.name || "BachatBazarr User",
+        registeredName: user.name || "NearEt User",
         contactBookName: localContact?.originalName || user.name || "",
         phone: user.phone,
         city: user.city || null,
@@ -196,7 +196,7 @@ export const searchUsers = async (req, res) => {
     // 4. Format user results
     const formattedUsers = users.map((user) => ({
       userId: user._id,
-      name: user.name || "BachatBazarr User",
+      name: user.name || "NearEt User",
       phone: user.phone,
       profileImage: user.profileImage || null,
       city: user.city || null,

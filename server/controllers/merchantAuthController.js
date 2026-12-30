@@ -96,9 +96,38 @@ const resolvePhoneFromTokenOrBypass = async (reqBody) => {
 export const sendOtp = async (req, res) => {
   try {
     const { phone } = validate(phoneSchema, req.body);
+    const reqType = String(req.body.reqType || "login").trim().toLowerCase();
+
+    if (!["login", "signup"].includes(reqType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reqType. Use 'login' or 'signup'.",
+      });
+    }
 
     const formattedPhone = formatPhone(phone);
-    const merchant = await Merchant.findOne({ phone: formattedPhone });
+    const merchant = await Merchant.findOne({
+      phone: formattedPhone,
+      isDeleted: { $ne: true },
+    });
+
+    if (reqType === "login" && !merchant) {
+      return res.status(404).json({
+        success: false,
+        reqType,
+        exists: false,
+        message: "Merchant account not found. Please sign up first.",
+      });
+    }
+
+    if (reqType === "signup" && merchant) {
+      return res.status(409).json({
+        success: false,
+        reqType,
+        exists: true,
+        message: "Merchant account already exists. Please login instead.",
+      });
+    }
 
     // Clean phone number (strip non-digits, e.g. 919478273358)
     const cleanedMobile = formattedPhone.replace(/\D/g, "");
@@ -137,6 +166,7 @@ export const sendOtp = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      reqType,
       exists: !!merchant,
       requestId: msg91Data.request_id,
       message: "OTP sent successfully.",
@@ -157,13 +187,19 @@ export const sendOtp = async (req, res) => {
 export const sendOtpSignup = async (req, res) => {
   try {
     const { phone } = validate(phoneSchema, req.body);
+    const reqType = "signup";
 
     const formattedPhone = formatPhone(phone);
-    const merchant = await Merchant.findOne({ phone: formattedPhone });
+    const merchant = await Merchant.findOne({
+      phone: formattedPhone,
+      isDeleted: { $ne: true },
+    });
 
     if(merchant){
       return res.status(409).json({
         success: false,
+        reqType,
+        exists: true,
         message: "Phone number already registered. Please login or use a different number.",
       });
     }
@@ -205,6 +241,7 @@ export const sendOtpSignup = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      reqType,
       exists: !!merchant,
       requestId: msg91Data.request_id,
       message: "OTP sent successfully.",
@@ -367,7 +404,7 @@ export const verifyOtp = async (req, res) => {
 
 export const retryOtp = async (req, res) => {
   try {
-    const { phone, retryType } = req.body;
+    const { phone, retryType, reqType } = req.body;
 
     if (!phone) {
       return res.status(400).json({
@@ -377,6 +414,37 @@ export const retryOtp = async (req, res) => {
     }
 
     const formattedPhone = typeof formatPhone === "function" ? formatPhone(phone) : phone;
+    const normalizedReqType = String(reqType || "login").trim().toLowerCase();
+    if (!["login", "signup"].includes(normalizedReqType)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reqType. Use 'login' or 'signup'.",
+      });
+    }
+
+    const merchant = await Merchant.findOne({
+      phone: formattedPhone,
+      isDeleted: { $ne: true },
+    });
+
+    if (normalizedReqType === "login" && !merchant) {
+      return res.status(404).json({
+        success: false,
+        reqType: normalizedReqType,
+        exists: false,
+        message: "Merchant account not found. Please sign up first.",
+      });
+    }
+
+    if (normalizedReqType === "signup" && merchant) {
+      return res.status(409).json({
+        success: false,
+        reqType: normalizedReqType,
+        exists: true,
+        message: "Merchant account already exists. Please login instead.",
+      });
+    }
+
     const cleanedMobile = String(formattedPhone).replace(/\D/g, "");
     
     // retrytype can be 'text' (SMS) or 'voice' (Call)
@@ -414,6 +482,8 @@ export const retryOtp = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: msg91Data.message || "OTP resent successfully.",
+      reqType: normalizedReqType,
+      exists: !!merchant,
       retryType: validRetryType,
     });
   } catch (error) {

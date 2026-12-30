@@ -43,11 +43,11 @@ const AdminQuickTemplatesDashboard = ({ token }) => {
         headers
       });
 
-      // Match the BachatBazarr paginated payload layouts
+      // Match the NearEt paginated payload layouts
       setTemplates(response.data.data || response.data.templates || []);
       setTotalPages(response.data.pages || 1);
     } catch (err) {
-      console.error("BachatBazarr Quick Template Fetch Exception:", err);
+      console.error("NearEt Quick Template Fetch Exception:", err);
       setTemplates([]);
     } finally {
       setLoading(false);

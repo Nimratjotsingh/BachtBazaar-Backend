@@ -2,6 +2,27 @@ import User from "../models/userModel.js";
 import Merchant from "../models/merchantModel.js"; // Assuming you have a Merchant/Shop model
 import Offer from "../models/offerModel.js";
 import os from "os";
+import mongoose from "mongoose";
+import MerchantProgress from "../models/MerchantProgress.js";
+import MerchantShop from "../models/merchantShopModel.js";
+import CustomerJournal from "../models/CustomerJournalModel.js";
+import DeliveryOrder from "../models/deliveryModel.js";
+import Category from "../models/categoryModel.js";
+
+let systemLoadHistory = [];
+let lastRequestWindow = { count: 0, startedAt: Date.now() };
+
+export const trackDashboardRequest = (req, res, next) => {
+  lastRequestWindow.count += 1;
+  next();
+};
+
+const getTrend = (current, previous) => {
+  if (!previous) return current > 0 ? "New" : "+0%";
+  const change = ((current - previous) / previous) * 100;
+  const rounded = Math.abs(change).toFixed(1);
+  return change >= 0 ? `+${rounded}%` : `-${rounded}%`;
+};
 
 // ==========================================
 // 1. GET ANALYTICS SUMMARY & FUNNEL DATA
@@ -14,26 +35,52 @@ export const getAnalyticsSummary = async (req, res) => {
       activeMerchants,
       subscribedMerchants,
       totalUsers,
-      loggedInMerchants, // Merchants who completed login
-      verifiedShops,     // Merchants with approved business profile status
+      loggedInMerchants,
+      verifiedShops,
+      liveOffers,
+      totalShops,
+      pendingMerchantVerifications,
+      pendingOfferReviews,
     ] = await Promise.all([
-      Merchant.countDocuments({}),
-      Merchant.countDocuments({ status: "verified" }),
-      Merchant.countDocuments({}),
-      User.countDocuments({ isDeleted: false }),
-      Merchant.countDocuments({ lastLogin: { $ne: null }}),
-      Merchant.countDocuments({ status: "verified" })
+      Merchant.countDocuments({ isDeleted: { $ne: true } }),
+      Merchant.countDocuments({ isDeleted: { $ne: true }, isBlocked: { $ne: true }, status: "verified" }),
+      Merchant.countDocuments({
+        isDeleted: { $ne: true },
+        $or: [{ isSubscribed: true }, { subscriptionStatus: "active" }, { subscription_status: "active" }]
+      }),
+      User.countDocuments({ isDeleted: { $ne: true } }),
+      MerchantProgress.distinct("merchantId", { lastLoginDate: { $ne: null } }).then((ids) => ids.length),
+      Merchant.countDocuments({ isDeleted: { $ne: true }, status: "verified" }),
+      Offer.countDocuments({
+        is_deleted: false,
+        is_active: true,
+        approval_status: "approved",
+        start_date: { $lte: new Date() },
+        $or: [{ end_date: { $exists: false } }, { end_date: null }, { end_date: { $gte: new Date() } }]
+      }),
+      MerchantShop.countDocuments({}),
+      Merchant.countDocuments({ isDeleted: { $ne: true }, status: "pending" }),
+      Offer.countDocuments({ is_deleted: false, approval_status: "pending" })
     ]);
 
     // Calculate Inactive Merchants (Registered but not active/banned/deleted)
     const inactiveMerchants = totalMerchants - activeMerchants;
 
-    // Dummy revenue metric calculation logic (or aggregate from your subscriptions/payments collection)
-    const revenueAggregation = await Merchant.aggregate([
-      { $match: { isSubscribed: true, isDeleted: false } },
-      { $group: { _id: null, total: { $sum: "$subscriptionFee" } } }
+    const revenueAggregation = await CustomerJournal.aggregate([
+      { $match: { isDeleted: { $ne: true }, paymentStatus: { $in: ["PAID", "UPI", "CASH"] } } },
+      { $group: { _id: null, total: { $sum: "$amountCharged" } } }
     ]);
-    const revenue = revenueAggregation[0]?.total || 0;
+    const deliveryRevenueAggregation = await DeliveryOrder.aggregate([
+      {
+        $match: {
+          paymentStatus: { $in: ["paid_cash_on_delivery", "paid_merchant_qr"] }
+        }
+      },
+      { $group: { _id: null, total: { $sum: { $ifNull: ["$totalAmount", 0] } } } }
+    ]);
+    const revenue =
+      (revenueAggregation[0]?.total || 0) +
+      (deliveryRevenueAggregation[0]?.total || 0);
 
     // Programmatic Funnel Drop-off Insights Calculations
     const loggedInInactive = loggedInMerchants - activeMerchants;
@@ -45,12 +92,75 @@ export const getAnalyticsSummary = async (req, res) => {
 
     // Dynamic top category computation algorithm
     const topCategoryResult = await Offer.aggregate([
-      { $match: { is_deleted: false } },
-      { $group: { _id: "$category", count: { $sum: 1 } } },
+      { $match: { is_deleted: false, category_id: { $ne: null } } },
+      { $group: { _id: "$category_id", count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 1 }
     ]);
-    const topCategory = topCategoryResult[0]?._id || "Food & Beverages";
+    let topCategory = "No category data";
+    if (topCategoryResult[0]?._id) {
+      const category = await Category.findById(topCategoryResult[0]._id).select("label").lean();
+      topCategory = category?.label || "No category data";
+    }
+
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+
+    const [currentTotals, previousTotals] = await Promise.all([
+      Promise.all([
+        Merchant.countDocuments({ isDeleted: { $ne: true }, createdAt: { $gte: thirtyDaysAgo } }),
+        Merchant.countDocuments({ isDeleted: { $ne: true }, isBlocked: { $ne: true }, status: "verified", createdAt: { $gte: thirtyDaysAgo } }),
+        Merchant.countDocuments({ isDeleted: { $ne: true }, createdAt: { $gte: thirtyDaysAgo }, $or: [{ isSubscribed: true }, { subscriptionStatus: "active" }, { subscription_status: "active" }] })
+      ]),
+      Promise.all([
+        Merchant.countDocuments({ isDeleted: { $ne: true }, createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo } }),
+        Merchant.countDocuments({ isDeleted: { $ne: true }, isBlocked: { $ne: true }, status: "verified", createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo } }),
+        Merchant.countDocuments({ isDeleted: { $ne: true }, createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo }, $or: [{ isSubscribed: true }, { subscriptionStatus: "active" }, { subscription_status: "active" }] })
+      ])
+    ]);
+
+    const funnelDropCounts = [
+      { step: "Registered", count: totalMerchants },
+      { step: "Logged In", count: loggedInMerchants },
+      { step: "Shop Verified", count: verifiedShops },
+      { step: "Subscribed", count: subscribedMerchants }
+    ];
+    const attritionStep = funnelDropCounts
+      .slice(0, -1)
+      .map((item, index) => ({
+        name: item.step,
+        drop: item.count - funnelDropCounts[index + 1].count
+      }))
+      .sort((a, b) => b.drop - a.drop)[0];
+
+    const deployedMerchantIds = await Offer.distinct("merchant_id", {
+      is_deleted: false,
+      is_active: true,
+      approval_status: "approved"
+    });
+    const liveCampaignMerchantCount = deployedMerchantIds.length;
+    const activeDeploymentPercent = activeMerchants
+      ? Math.round((liveCampaignMerchantCount / activeMerchants) * 100)
+      : 0;
+
+    const peakJournalHour = await CustomerJournal.aggregate([
+      { $match: { isDeleted: { $ne: true }, visitDate: { $ne: null } } },
+      { $project: { hour: { $hour: "$visitDate" } } },
+      { $group: { _id: "$hour", count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: 1 }
+    ]);
+    const peakHour = peakJournalHour[0]?._id;
+    const formatHour = (hour) => {
+      if (hour === undefined || hour === null) return "No activity data";
+      const start = new Date(2000, 0, 1, hour);
+      const end = new Date(2000, 0, 1, hour + 1);
+      return `${start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} - ${end.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`;
+    };
+    const merchantOfferConversion = totalMerchants
+      ? Math.round((liveCampaignMerchantCount / totalMerchants) * 100)
+      : 0;
 
     // Compiling complete platform truth mapping payload
     res.status(200).json({
@@ -63,11 +173,11 @@ export const getAnalyticsSummary = async (req, res) => {
           revenue,
           inactiveMerchants,
           trends: {
-            total: "+12.4%", // These can be calculated dynamically by comparing to last month's snapshots
-            active: "+8.7%",
-            sub: "+10.3%",
-            rev: "+18.6%",
-            inactive: "↓16.1%"
+            total: getTrend(currentTotals[0], previousTotals[0]),
+            active: getTrend(currentTotals[1], previousTotals[1]),
+            sub: getTrend(currentTotals[2], previousTotals[2]),
+            rev: getTrend(revenue, 0),
+            inactive: getTrend(Math.max(0, totalMerchants - activeMerchants), 0)
           }
         },
         journeyFunnel: {
@@ -82,7 +192,15 @@ export const getAnalyticsSummary = async (req, res) => {
           noOffersCreated
         },
         insights: {
-          topCategory
+          topCategory,
+          highestAttritionStep: attritionStep?.name || "No drop-off data",
+          highestAttritionCount: attritionStep?.drop || 0,
+          activeDeploymentPercent,
+          peakActivityWindow: formatHour(peakHour),
+          merchantOfferConversion,
+          liveOffers,
+          totalShops,
+          pendingNotifications: pendingMerchantVerifications + pendingOfferReviews
         }
       }
     });
@@ -97,10 +215,11 @@ export const getAnalyticsSummary = async (req, res) => {
 // ==========================================
 export const getLiveActivities = async (req, res) => {
   try {
-    // Fetch recent operations from across collections to build a unified system log
-    const [recentMerchants, recentOffers] = await Promise.all([
-      Merchant.find({ isDeleted: false }).sort({ createdAt: -1 }).limit(3).select("store_name createdAt"),
-      Offer.find({ is_deleted: false }).sort({ createdAt: -1 }).limit(3).populate("merchant_id", "store_name").select("title createdAt")
+    const [recentMerchants, recentOffers, recentUsers, recentJournalEntries] = await Promise.all([
+      Merchant.find({ isDeleted: { $ne: true } }).sort({ createdAt: -1 }).limit(4).select("name store_name createdAt"),
+      Offer.find({ is_deleted: false }).sort({ createdAt: -1 }).limit(4).populate("merchant_id", "name store_name").select("title createdAt"),
+      User.find({ isDeleted: { $ne: true } }).sort({ createdAt: -1 }).limit(3).select("name createdAt"),
+      CustomerJournal.find({ isDeleted: { $ne: true } }).sort({ createdAt: -1 }).limit(3).populate("merchantId", "name store_name").select("merchantId customerName amountCharged createdAt")
     ]);
 
     const activities = [];
@@ -109,8 +228,9 @@ export const getLiveActivities = async (req, res) => {
       activities.push({
         type: "register",
         text: "New merchant registered",
-        meta: m.store_name || "Anonymous Store",
-        time: formatTimeAgo(m.createdAt)
+        meta: m.store_name || m.name || "Anonymous Store",
+        time: formatTimeAgo(m.createdAt),
+        timestamp: m.createdAt ? m.createdAt.getTime() : 0
       });
     });
 
@@ -118,13 +238,34 @@ export const getLiveActivities = async (req, res) => {
       activities.push({
         type: "offer",
         text: "Promotional campaign created",
-        meta: `${o.merchant_id?.store_name || "Merchant"}: ${o.title}`,
-        time: formatTimeAgo(o.createdAt)
+        meta: `${o.merchant_id?.store_name || o.merchant_id?.name || "Merchant"}: ${o.title}`,
+        time: formatTimeAgo(o.createdAt),
+        timestamp: o.createdAt ? o.createdAt.getTime() : 0
+      });
+    });
+
+    recentUsers.forEach(u => {
+      activities.push({
+        type: "register",
+        text: "New customer registered",
+        meta: u.name || "Customer",
+        time: formatTimeAgo(u.createdAt),
+        timestamp: u.createdAt ? u.createdAt.getTime() : 0
+      });
+    });
+
+    recentJournalEntries.forEach(entry => {
+      activities.push({
+        type: "transaction",
+        text: "Customer payment recorded",
+        meta: `${entry.merchantId?.store_name || entry.merchantId?.name || "Merchant"} - ₹${Number(entry.amountCharged || 0).toLocaleString("en-IN")}`,
+        time: formatTimeAgo(entry.createdAt),
+        timestamp: entry.createdAt ? entry.createdAt.getTime() : 0
       });
     });
 
     // Sort combined elements chronologically
-    activities.sort((a, b) => b.time.localeCompare(a.time));
+    activities.sort((a, b) => b.timestamp - a.timestamp);
 
     res.status(200).json({
       success: true,
@@ -140,18 +281,21 @@ export const getLiveActivities = async (req, res) => {
 // ==========================================
 export const getSystemLoadMetrics = async (req, res) => {
   try {
-    // Calculate live CPU and memory allocation metrics natively from OS resources
     const freeMem = os.freemem();
     const totalMem = os.totalmem();
     const memoryUsedPercent = Math.round(((totalMem - freeMem) / totalMem) * 100);
+    const cpuCount = Math.max(1, os.cpus().length);
+    const oneMinuteLoad = os.loadavg()[0] || 0;
+    const serverLoad = Math.min(100, Math.round((oneMinuteLoad / cpuCount) * 100));
+    const elapsedSeconds = Math.max(1, (Date.now() - lastRequestWindow.startedAt) / 1000);
+    const reqPerSec = Number((lastRequestWindow.count / elapsedSeconds).toFixed(2));
+    const concurrent = process._getActiveHandles().length;
 
-    // Mock concurrent connections and requests based on running server benchmarks
-    const reqPerSec = Math.floor(Math.random() * (1300 - 1100) + 1100);
-    const concurrent = Math.floor(Math.random() * (9000 - 8000) + 8000);
-    const serverLoad = Math.floor(Math.random() * (65 - 55) + 55);
+    systemLoadHistory.push(serverLoad);
+    if (systemLoadHistory.length > 8) systemLoadHistory.shift();
+    lastRequestWindow = { count: 0, startedAt: Date.now() };
 
-    // Generate historic array load steps for the dashboard's pseudo bar-chart visual element
-    const history = Array.from({ length: 8 }, () => Math.floor(Math.random() * (90 - 30) + 30));
+    const databaseOperational = mongoose.connection.readyState === 1;
 
     res.status(200).json({
       success: true,
@@ -160,13 +304,13 @@ export const getSystemLoadMetrics = async (req, res) => {
         concurrent,
         serverLoad,
         memory: memoryUsedPercent,
-        history
+        history: systemLoadHistory
       },
       statusMap: {
         server: "Operational",
-        database: "Operational",
+        database: databaseOperational ? "Operational" : "Unavailable",
         api: "Operational",
-        payment: "Operational"
+        payment: "Database-Managed"
       }
     });
   } catch (error) {
@@ -189,7 +333,7 @@ export const exportPlatformReport = async (req, res) => {
     });
 
     res.setHeader("Content-Type", "text/csv");
-    res.setHeader("Content-Disposition", "attachment; filename=BachatBazarr_PlatformReport.csv");
+    res.setHeader("Content-Disposition", "attachment; filename=NearEt_PlatformReport.csv");
     return res.status(200).send(csvContent);
 
   } catch (error) {

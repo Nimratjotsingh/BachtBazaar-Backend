@@ -78,7 +78,7 @@ const DashboardLayout = ({token,onLogout}) => {
             </div>
             {(isSidebarOpen || window.innerWidth < 1024) && (
               <span className="text-xl font-extrabold text-sky-900 tracking-tighter">
-                Bachtt<span className="text-sky-500">Bazaar</span>
+                Near<span className="text-sky-500">Et</span>
               </span>
             )}
           </div>

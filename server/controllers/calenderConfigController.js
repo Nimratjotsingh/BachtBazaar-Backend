@@ -453,7 +453,7 @@ export const checkDateAvailabilityRangeByCoords = async (req, res) => {
     if (!closestArea) {
       return res.status(404).json({
         success: false,
-        message: "The requested shop coordinates do not map into any active BachatBazarr operation boundaries."
+        message: "The requested shop coordinates do not map into any active NearEt operation boundaries."
       });
     }
 

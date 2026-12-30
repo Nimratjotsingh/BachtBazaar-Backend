@@ -1,5 +1,5 @@
 import express from "express";
-import upload from "../middleware/uploadSec.js";
+import upload from "../middleware/upload.js";
 import { protectMerchant } from "../middleware/authMiddleware.js";
 import { checkUdyamTaskStatus,checkTaskStatus,requestAadhaarVerification,requestPanVerification, upsertBusinessDocs,requestFssaiVerification,requestDrivingLicenseVerification, requestGstVerification,requestUdyamVerification } from "../controllers/merchantBusinessDocController.js";
 

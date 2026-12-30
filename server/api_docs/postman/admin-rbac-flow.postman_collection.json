@@ -1,7 +1,7 @@
 {
   "info": {
     "_postman_id": "f3cbf6c6-d0cc-4bdf-a9e8-bf1987dce2af",
-    "name": "BachtBazaar Admin RBAC Flow",
+    "name": "NearEt Admin RBAC Flow",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "description": "Bootstrap super admin and manage user/merchant roles"
   },

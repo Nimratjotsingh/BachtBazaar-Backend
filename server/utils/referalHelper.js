@@ -53,7 +53,7 @@ export const processUserReferral = async (newUserId, referralCode) => {
     const newUserName = newUser?.name || "A new friend";
 
     const title = "👥 New Friend Joined!";
-    const body = `${newUserName} just joined BachatBazarr using your referral code!`;
+    const body = `${newUserName} just joined NearEt using your referral code!`;
 
     await Notification.create({
       recipientId: referrer._id,
