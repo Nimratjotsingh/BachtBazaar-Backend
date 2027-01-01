@@ -369,6 +369,7 @@ export const getShopDetails = async (req, res) => {
           end_date: { $gte: rightNow },
         })
           .populate("products.productId", "name thumbnail price")
+          .populate("services.serviceId", "name thumbnail price discounted_price pricing_type")
           .sort({ createdAt: -1 })
           .lean(),
 
@@ -936,6 +937,7 @@ export const getActiveUserOffers = async (req, res) => {
         })
         .populate("shopId", "shopName address city")
         .populate("products.productId", "name thumbnail images price")
+        .populate("services.serviceId", "name thumbnail images price discounted_price pricing_type")
         .sort({ createdAt: -1 })
         .lean()
     ]);
@@ -1004,6 +1006,7 @@ export const getActiveUserOffers = async (req, res) => {
         description: combo.description,
         tags: combo.tags || [],
         products: combo.products || [],
+        services: combo.services || [],
         startDate: combo.start_date,
         endDate: combo.end_date,
         remainingDays: Math.ceil((new Date(combo.end_date) - rightNow) / (1000 * 60 * 60 * 24)),
@@ -1903,6 +1906,7 @@ export const getNearbyShops15KmForUser = async (req, res) => {
           end_date: { $gte: now },
         })
           .populate("products.productId", "name thumbnail price")
+          .populate("services.serviceId", "name thumbnail price discounted_price pricing_type")
           .sort({ createdAt: -1 })
           .lean(),
       ]);

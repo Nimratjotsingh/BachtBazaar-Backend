@@ -272,15 +272,15 @@ const AdminComboOffersManager = ({ token }) => {
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-11 h-11 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center p-0.5">
-                            {combo.products?.[0]?.image ? (
-                              <img src={combo.products[0].image} className="w-full h-full object-contain" alt="" />
+                            {(combo.products?.[0]?.image || combo.services?.[0]?.image) ? (
+                              <img src={combo.products?.[0]?.image || combo.services?.[0]?.image} className="w-full h-full object-contain" alt="" />
                             ) : (
                               <Package size={18} className="text-slate-500" />
                             )}
                           </div>
                           <div className="min-w-0 max-w-[200px]">
                             <p className="font-extrabold text-slate-900 truncate">{combo.name}</p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">{combo.products?.length || 0} items included</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">{(combo.products?.length || 0) + (combo.services?.length || 0)} items included</p>
                           </div>
                         </div>
                       </td>
@@ -467,7 +467,7 @@ const AdminComboOffersManager = ({ token }) => {
 
               {/* INCLUDED PRODUCTS LIST */}
               <div className="space-y-2.5">
-                <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Included Items ({selectedCombo.products?.length || 0})</span>
+                <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Included Items ({(selectedCombo.products?.length || 0) + (selectedCombo.services?.length || 0)})</span>
                 <div className="space-y-2">
                   {selectedCombo.products?.map((item, idx) => (
                     <div key={idx} className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between gap-3">
@@ -483,6 +483,28 @@ const AdminComboOffersManager = ({ token }) => {
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
                           <p className="text-[10px] text-slate-400">Qty: {item.quantity} {item.weight_size ? `• ${item.weight_size}` : ""}</p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-black text-slate-900">₹{item.combo_price}</p>
+                        <p className="text-[10px] text-slate-400 line-through">₹{item.original_price}</p>
+                      </div>
+                    </div>
+                  ))}
+                  {selectedCombo.services?.map((item, idx) => (
+                    <div key={`service-${idx}`} className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {item.image && (
+                          <div
+                            onClick={() => setLightboxImage({ src: item.image, label: item.name })}
+                            className="w-10 h-10 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center cursor-zoom-in"
+                          >
+                            <img src={item.image} className="w-full h-full object-contain" alt="" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-800 truncate"><span className="text-blue-600">Service:</span> {item.name}</p>
+                          <p className="text-[10px] text-slate-400">{item.duration || "Service included"}</p>
                         </div>
                       </div>
                       <div className="text-right shrink-0">

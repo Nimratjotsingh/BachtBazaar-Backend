@@ -24,6 +24,16 @@ const comboUpload = upload.fields([
   { name: "product_7", maxCount: 1 },
   { name: "product_8", maxCount: 1 },
   { name: "product_9", maxCount: 1 },
+  { name: "service_0", maxCount: 1 },
+  { name: "service_1", maxCount: 1 },
+  { name: "service_2", maxCount: 1 },
+  { name: "service_3", maxCount: 1 },
+  { name: "service_4", maxCount: 1 },
+  { name: "service_5", maxCount: 1 },
+  { name: "service_6", maxCount: 1 },
+  { name: "service_7", maxCount: 1 },
+  { name: "service_8", maxCount: 1 },
+  { name: "service_9", maxCount: 1 },
 ]);
 
 // --- Merchant Combo Offer Endpoints ---

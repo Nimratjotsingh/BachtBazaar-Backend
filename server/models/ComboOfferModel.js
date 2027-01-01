@@ -9,7 +9,7 @@ const comboProductItemSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
-    // Required fields for both linked items and custom ad-hoc combo products
+
     name: {
       type: String,
       required: [true, "Product name is required for combo item"],
@@ -37,6 +37,48 @@ const comboProductItemSchema = new mongoose.Schema(
     },
     weight_size: {
       type: String, // e.g., "500g", "1L", "Pack of 2"
+      trim: true,
+      default: null,
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+  },
+  { _id: true }
+);
+
+const comboServiceItemSchema = new mongoose.Schema(
+  {
+    // Optional: Link to an existing approved service listing
+    serviceId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Service",
+      default: null,
+      index: true,
+    },
+    name: {
+      type: String,
+      required: [true, "Service name is required for combo item"],
+      trim: true,
+    },
+    image: {
+      type: String,
+      default: null,
+    },
+    original_price: {
+      type: Number,
+      required: [true, "Original price is required"],
+      min: [0, "Original price cannot be negative"],
+    },
+    combo_price: {
+      type: Number,
+      required: [true, "Combo price is required"],
+      min: [0, "Combo price cannot be negative"],
+    },
+    duration: {
+      type: String,
       trim: true,
       default: null,
     },
@@ -83,10 +125,11 @@ const comboOfferSchema = new mongoose.Schema(
     // Array containing the items included in this combo offer
     products: {
       type: [comboProductItemSchema],
-      validate: [
-        (val) => val.length > 0,
-        "A combo offer must include at least one product",
-      ],
+      default: [],
+    },
+    services: {
+      type: [comboServiceItemSchema],
+      default: [],
     },
     start_date: {
       type: Date,
@@ -161,6 +204,14 @@ const comboOfferSchema = new mongoose.Schema(
 comboOfferSchema.index({ merchantId: 1, is_active: 1, is_deleted: 1 });
 comboOfferSchema.index({ start_date: 1, end_date: 1 });
 comboOfferSchema.index({ tags: 1 });
+
+comboOfferSchema.pre("validate", function () {
+  if ((!this.products || this.products.length === 0) &&
+      (!this.services || this.services.length === 0)) {
+    return next(new Error("A combo offer must include at least one product or service"));
+  }
+
+});
 
 const ComboOffer =
   mongoose.models.ComboOffer || mongoose.model("ComboOffer", comboOfferSchema);

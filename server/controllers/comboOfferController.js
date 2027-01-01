@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import ComboOffer from "../models/ComboOfferModel.js";
 import MerchantShop from "../models/merchantShopModel.js";
 import Product from "../models/productModel.js";
+import Service from "../models/serviceModel.js";
 import { parseIstStartDate, parseIstEndDate } from "../utils/istDateUtils.js";
 
 /**
@@ -16,6 +17,7 @@ export const createComboOffer = async (req, res) => {
       description,
       tags,
       products, // Expecting a JSON string or parsed array of product items
+      services, // Expecting a JSON string or parsed array of service items
       start_date,
       end_date,
       offer_quantity, // null or number
@@ -31,8 +33,9 @@ export const createComboOffer = async (req, res) => {
       });
     }
 
-    // 2. Parse Products Array (handles both JSON string from multipart/form-data and direct array)
+    // 2. Parse Products and Services Arrays
     let parsedProducts = [];
+    let parsedServices = [];
     try {
       parsedProducts = typeof products === "string" ? JSON.parse(products) : products;
     } catch (err) {
@@ -42,10 +45,29 @@ export const createComboOffer = async (req, res) => {
       });
     }
 
-    if (!Array.isArray(parsedProducts) || parsedProducts.length === 0) {
+    try {
+      parsedServices = typeof services === "string" ? JSON.parse(services) : services;
+    } catch (err) {
       return res.status(400).json({
         success: false,
-        message: "A combo offer must include at least one product.",
+        message: "Invalid services payload format. Must be a valid JSON array.",
+      });
+    }
+
+    if (parsedProducts == null) parsedProducts = [];
+    if (parsedServices == null) parsedServices = [];
+
+    if (!Array.isArray(parsedProducts) || !Array.isArray(parsedServices)) {
+      return res.status(400).json({
+        success: false,
+        message: "Products and services must be valid JSON arrays.",
+      });
+    }
+
+    if (parsedProducts.length === 0 && parsedServices.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "A combo offer must include at least one product or service.",
       });
     }
 
@@ -84,9 +106,9 @@ export const createComboOffer = async (req, res) => {
       comboBannerImage = `/uploads/${req.file.filename}`;
     }
 
-    // 6. Process and Verify Products Items & Track Custom/New Products
+    // 6. Process and Verify Product Items & Track Custom/New Products
     const formattedProducts = [];
-    let hasCustomProduct = false; // Flag to determine if moderation review is required
+    let hasCustomItem = false;
 
     for (let i = 0; i < parsedProducts.length; i++) {
       const item = parsedProducts[i];
@@ -113,11 +135,11 @@ export const createComboOffer = async (req, res) => {
           verifiedProductId = catalogProduct._id;
           if (!itemImage) itemImage = catalogProduct.thumbnail;
         } else {
-          hasCustomProduct = true; // Product ID provided but not found in catalog -> treat as custom
+          hasCustomItem = true;
         }
       } else {
         // No valid productId provided -> indicates a new/ad-hoc product created specifically for this combo
-        hasCustomProduct = true;
+        hasCustomItem = true;
       }
 
       // Check if a specific image file was uploaded for this product index via multer (e.g., product_0)
@@ -137,6 +159,57 @@ export const createComboOffer = async (req, res) => {
       });
     }
 
+    // 7. Process and Verify Service Items
+    // A service is custom and requires moderation unless it links to an approved,
+    // active, non-deleted merchant listing.
+    const formattedServices = [];
+    for (let i = 0; i < parsedServices.length; i++) {
+      const item = parsedServices[i];
+
+      if (!item.name || item.original_price === undefined || item.combo_price === undefined) {
+        return res.status(400).json({
+          success: false,
+          message: `Service item at index ${i} is missing required fields (name, original_price, combo_price).`,
+        });
+      }
+
+      let verifiedServiceId = null;
+      let itemImage = item.image || null;
+
+      if (item.serviceId && mongoose.Types.ObjectId.isValid(item.serviceId)) {
+        const catalogService = await Service.findOne({
+          _id: item.serviceId,
+          merchant_id: merchantId,
+          is_deleted: false,
+          approval_status: "approved",
+          is_active: true,
+        }).select("thumbnail name price").lean();
+
+        if (catalogService) {
+          verifiedServiceId = catalogService._id;
+          if (!itemImage) itemImage = catalogService.thumbnail;
+        } else {
+          hasCustomItem = true;
+        }
+      } else {
+        hasCustomItem = true;
+      }
+
+      if (files[`service_${i}`] && files[`service_${i}`][0]) {
+        itemImage = `/uploads/${files[`service_${i}`][0].filename}`;
+      }
+
+      formattedServices.push({
+        serviceId: verifiedServiceId,
+        name: item.name.trim(),
+        image: itemImage,
+        original_price: Number(item.original_price),
+        combo_price: Number(item.combo_price),
+        duration: item.duration ? item.duration.toString().trim() : null,
+        description: item.description ? item.description.trim() : null,
+      });
+    }
+
     // 7. Normalize Tags
     let normalizedTags = [];
     if (typeof tags === "string") {
@@ -145,8 +218,8 @@ export const createComboOffer = async (req, res) => {
       normalizedTags = tags.map((t) => t.trim()).filter(Boolean);
     }
 
-    // 8. Determine Approval Status (Pending if custom/ad-hoc products are included, approved otherwise)
-    const approvalStatus = hasCustomProduct ? "pending" : "approved";
+    // 8. Determine Approval Status
+    const approvalStatus = hasCustomItem ? "pending" : "approved";
 
     // 9. Create and Save Combo Offer Document
     const newComboOffer = new ComboOffer({
@@ -156,6 +229,7 @@ export const createComboOffer = async (req, res) => {
       description: description.trim(),
       tags: normalizedTags,
       products: formattedProducts,
+      services: formattedServices,
       start_date: startDateObj,
       end_date: endDateObj,
       offer_quantity: offer_quantity !== undefined && offer_quantity !== "" ? Number(offer_quantity) : null,
@@ -168,8 +242,8 @@ export const createComboOffer = async (req, res) => {
 
     return res.status(201).json({
       success: true,
-      message: hasCustomProduct
-        ? "Combo offer created successfully and submitted for admin review because it contains custom items."
+      message: hasCustomItem
+        ? "Combo offer created successfully and submitted for admin review because it contains custom product or service items."
         : "Combo offer created and approved successfully.",
       data: newComboOffer,
     });
@@ -204,6 +278,7 @@ export const getMerchantComboOffers = async (req, res) => {
       ComboOffer.find(query)
         .populate("shopId", "shopName address city")
         .populate("products.productId", "name thumbnail price")
+        .populate("services.serviceId", "name thumbnail price discounted_price pricing_type")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)

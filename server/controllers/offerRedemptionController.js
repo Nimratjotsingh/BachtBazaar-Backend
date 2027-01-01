@@ -1011,7 +1011,7 @@ export const getUserOfferHistory = async (req, res) => {
 
       // For ComboOffers, use first product image as fallback thumbnail if no dedicated thumbnail exists
       const resolvedThumbnail = isCombo
-        ? campaign?.thumbnail || campaign?.products?.[0]?.image || null
+        ? campaign?.thumbnail || campaign?.products?.[0]?.image || campaign?.services?.[0]?.image || null
         : campaign?.thumbnail || null;
 
       return {
@@ -1035,6 +1035,7 @@ export const getUserOfferHistory = async (req, res) => {
               ...(isCombo && {
                 tags: campaign.tags || [],
                 products: campaign.products || [],
+                services: campaign.services || [],
                 termsAndConditions: campaign.terms_and_conditions || null,
               }),
             }

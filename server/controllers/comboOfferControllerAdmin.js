@@ -38,6 +38,7 @@ export const getAdminComboOffers = async (req, res) => {
         .populate("shopId", "shopName address city")
         .populate("approved_by", "name email role")
         .populate("products.productId", "name thumbnail price")
+        .populate("services.serviceId", "name thumbnail price discounted_price pricing_type")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitNum)
@@ -79,6 +80,7 @@ export const getComboOfferDetailsAdmin = async (req, res) => {
       .populate("shopId", "shopName address city phone")
       .populate("approved_by", "name email role")
       .populate("products.productId", "name thumbnail price discounted_price stock")
+      .populate("services.serviceId", "name thumbnail price discounted_price pricing_type")
       .lean();
 
     if (!combo) {
